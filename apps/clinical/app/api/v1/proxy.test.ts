@@ -371,7 +371,6 @@ describe("clinical API proxy", () => {
 
   it("keeps the old token when the refresh fails", async () => {
     await session(60_000);
-    const before = jar.values.get(SESSION_COOKIE);
     fetchMock
       .mockResolvedValueOnce(Response.json({}, { status: 500 }))
       .mockResolvedValueOnce(Response.json({}));
@@ -379,12 +378,16 @@ describe("clinical API proxy", () => {
     expect(
       (fetchMock.mock.calls[1] as [string, RequestInit])[1].headers,
     ).toMatchObject({ Authorization: "Bearer tok" });
-    expect(jar.values.get(SESSION_COOKIE)).toBe(before);
+    // The same token pair is kept (the cookie is rewritten only to move the
+    // idle clock).
+    expect(await readSession()).toMatchObject({
+      token: "tok",
+      refreshToken: "rtok",
+    });
   });
 
   it("ignores a malformed refresh reply", async () => {
     await session(60_000);
-    const before = jar.values.get(SESSION_COOKIE);
     fetchMock
       .mockResolvedValueOnce(
         Response.json({ access_token: "t2", expires_in: 900 }), // no refresh_token
@@ -394,12 +397,16 @@ describe("clinical API proxy", () => {
     expect(
       (fetchMock.mock.calls[1] as [string, RequestInit])[1].headers,
     ).toMatchObject({ Authorization: "Bearer tok" });
-    expect(jar.values.get(SESSION_COOKIE)).toBe(before);
+    // The same token pair is kept (the cookie is rewritten only to move the
+    // idle clock).
+    expect(await readSession()).toMatchObject({
+      token: "tok",
+      refreshToken: "rtok",
+    });
   });
 
   it("409 (rotated elsewhere): keeps the current token and session", async () => {
     await session(60_000);
-    const before = jar.values.get(SESSION_COOKIE);
     fetchMock
       .mockResolvedValueOnce(
         Response.json({ code: "conflict" }, { status: 409 }),
@@ -410,7 +417,12 @@ describe("clinical API proxy", () => {
     expect(
       (fetchMock.mock.calls[1] as [string, RequestInit])[1].headers,
     ).toMatchObject({ Authorization: "Bearer tok" });
-    expect(jar.values.get(SESSION_COOKIE)).toBe(before);
+    // The same token pair is kept (the cookie is rewritten only to move the
+    // idle clock).
+    expect(await readSession()).toMatchObject({
+      token: "tok",
+      refreshToken: "rtok",
+    });
   });
 
   it("a session sealed before refresh tokens never calls refresh", async () => {

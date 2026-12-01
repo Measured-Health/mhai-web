@@ -65,7 +65,6 @@ export function SessionTimeout({
   // When a keep-alive was last sent, and when the server last confirmed one.
   const lastPing = useRef(0);
   const lastAlive = useRef(0);
-  const expiredOnServer = useEffectEvent(() => onExpired?.());
   const ping = useCallback(() => {
     if (!keepAlive) return;
     const sentAt = Date.now();
@@ -77,10 +76,10 @@ export function SessionTimeout({
       (e: unknown) => {
         // The server's session is over: sign out now. A network error isn't.
         if (e instanceof AuthError && e.code === "session_expired")
-          expiredOnServer();
+          onExpired?.();
       },
     );
-  }, [keepAlive]);
+  }, [keepAlive, onExpired]);
 
   const restart = useIdle(warnAfterMs, (lastActivityAt) => {
     if (open) return;

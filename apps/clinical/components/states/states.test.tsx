@@ -517,9 +517,12 @@ describe("SessionGuard timing and keep-alive", () => {
   ) {
     const client = createMockAuthClient();
     if (keepAlive) client.keepAlive = keepAlive;
-    let auth!: ReturnType<typeof useAuth>;
+    const auth: { current?: ReturnType<typeof useAuth> } = {};
     function Grab() {
-      auth = useAuth();
+      const a = useAuth();
+      useEffect(() => {
+        auth.current = a;
+      });
       return null;
     }
     render(
@@ -538,7 +541,7 @@ describe("SessionGuard timing and keep-alive", () => {
         </SessionProvider>
       </QueryClientProvider>,
     );
-    return () => auth;
+    return () => auth.current!;
   }
   const warning = () => screen.queryByRole("dialog", { name: "Still there?" });
 
