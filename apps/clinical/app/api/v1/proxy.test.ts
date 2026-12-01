@@ -290,7 +290,7 @@ describe("clinical API proxy", () => {
     expect(jar.values.get(SESSION_COOKIE)).toBeUndefined();
   });
 
-  it("keeps the session on 409 hospital_not_active (core 1.46.0), passing only the code", async () => {
+  it("keeps the session on 409 hospital_not_active (core 1.47.0), passing only the code", async () => {
     await session();
     fetchMock.mockResolvedValueOnce(
       Response.json(

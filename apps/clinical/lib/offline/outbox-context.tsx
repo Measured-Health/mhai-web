@@ -266,7 +266,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
             const code = e instanceof ApiError ? e.status : 0;
             if (code === 401) return; // auth signs out
             // Network, 5xx, timeout, rate limit or not allowed (yet; a
-            // hospital still being set up, core 1.46.0): keep everything and
+            // hospital still being set up, core 1.47.0): keep everything and
             // try again at the next trigger.
             if (
               code === 403 ||

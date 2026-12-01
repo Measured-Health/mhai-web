@@ -472,7 +472,7 @@ describe("mock platform API", () => {
     ).toEqual([409, "conflict"]);
   });
 
-  it("activate only from set-up (core 1.46.0)", async () => {
+  it("activate only from set-up (core 1.47.0)", async () => {
     const { m } = setup();
     expect(await failure(m.activate("h_riverside", CODE, KEY()))).toEqual([
       409,

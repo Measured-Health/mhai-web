@@ -329,7 +329,7 @@ export interface PlatformClient
     opts: WriteOpts,
   ): Promise<Hospital>;
   /**
-   * Core 1.46.0: a hospital still being set up (`setup_incomplete`) is
+   * Core 1.47.0: a hospital still being set up (`setup_incomplete`) is
    * switched on, so its clinicians can start consultations. 409 `conflict`
    * from any other status.
    */

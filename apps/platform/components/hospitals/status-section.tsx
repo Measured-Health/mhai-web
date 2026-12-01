@@ -61,7 +61,7 @@ export function StatusSection({
   const canDeactivate =
     h.status === "active" || h.status === "setup_incomplete";
   const canReactivate = h.status === "deactivated";
-  // Core 1.46.0: until then its clinicians can sign in but not ask.
+  // Core 1.47.0: until then its clinicians can sign in but not ask.
   const canActivate = h.status === "setup_incomplete";
 
   const close = () => {

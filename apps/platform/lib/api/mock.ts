@@ -826,7 +826,7 @@ export function createMockPlatform({
         return touch(h);
       }),
 
-    // Core 1.46.0: only from set-up; the activity feed has no kind for it
+    // Core 1.47.0: only from set-up; the activity feed has no kind for it
     // yet (core withholds hospital.activated), so nothing is logged.
     activate: (id, body, opts) =>
       write(opts, async (m) => {

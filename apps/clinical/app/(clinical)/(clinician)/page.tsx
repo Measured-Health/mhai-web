@@ -178,7 +178,7 @@ function Home({
     submit.error instanceof ApiError &&
     submit.error.status === 404;
 
-  // The hospital is still being set up (core 1.46.0, 409): the session
+  // The hospital is still being set up (core 1.47.0, 409): the session
   // stands and the form keeps what was typed; nothing was sent.
   const notActive = submit.isError && isHospitalNotActive(submit.error);
 

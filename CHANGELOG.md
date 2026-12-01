@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- **Activate hospital (platform app; core openapi 1.46.0).** A hospital still
+- **Activate hospital (platform app; core openapi 1.47.0).** A hospital still
   being set up (`setup_incomplete`) has an "Activate hospital" action in its
   page's Status section for platform admins: a step-up code, wording that
   its clinicians can then start consultations, `POST
@@ -23,7 +23,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - **A clinician isn't signed out on "Analyse" in a hospital still being set
-  up (clinical app; core openapi 1.46.0).** Core answered 401 and the app
+  up (clinical app; core openapi 1.47.0).** Core answered 401 and the app
   signed out. Core now answers 409 `hospital_not_active`: the form keeps
   what was typed and says "Your hospital isn't switched on for
   consultations yet. Measured Health switches it on when setup is finished.

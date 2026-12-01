@@ -15,7 +15,7 @@ export const isAlertHandled = (e: unknown): e is AlertHandledError =>
   e instanceof AlertHandledError;
 
 /**
- * 409 `hospital_not_active` (core 1.46.0): the clinician's hospital is still
+ * 409 `hospital_not_active` (core 1.47.0): the clinician's hospital is still
  * being set up (`setup_incomplete`), so a question, feedback or patient
  * lookup is refused. The session stands: never a sign-out. Measured Health
  * switches the hospital on from the platform app.
