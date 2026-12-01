@@ -226,20 +226,25 @@ const QUERIES: ReadonlyMap<string, z.ZodType> = new Map<string, z.ZodType>([
 /**
  * The AI model's write (core 1.16.0, `setHospitalModelPolicy`): the
  * providers core takes, Google Gemini among them, or null for off; the
- * agreement reference's shape; a whole-number limit; and the step-up code.
- * Core still decides (a provider with no reference, one not enabled here).
+ * agreement reference's shape; a whole-number limit; our own model's switch
+ * (core 1.35.0), never on with a provider; and the step-up code. Core still
+ * decides (a provider with no reference, one not enabled here, our own model
+ * on a server that doesn't serve it).
  */
-const MODEL_POLICY_IN = z.strictObject({
-  cloud_provider: z.enum(["openai", "anthropic", "xai", "gemini"]).nullable(),
-  agreement_ref: z
-    .string()
-    .regex(/^(DEMO-SYNTHETIC|(AGR|DPA)-[0-9]{4}-[0-9]{2,8})$/)
-    .nullable()
-    .optional(),
-  monthly_token_budget: z.number().int().min(1).max(1_000_000_000),
-  mfa_code: z.string().optional(),
-  backup_code: z.string().optional(),
-});
+const MODEL_POLICY_IN = z
+  .strictObject({
+    cloud_provider: z.enum(["openai", "anthropic", "xai", "gemini"]).nullable(),
+    agreement_ref: z
+      .string()
+      .regex(/^(DEMO-SYNTHETIC|(AGR|DPA)-[0-9]{4}-[0-9]{2,8})$/)
+      .nullable()
+      .optional(),
+    monthly_token_budget: z.number().int().min(1).max(1_000_000_000),
+    own_model: z.boolean().optional(),
+    mfa_code: z.string().optional(),
+    backup_code: z.string().optional(),
+  })
+  .refine((b) => b.own_model !== true || b.cloud_provider === null);
 /** A hold's reference and a lift's authority: a document reference. */
 const DOCUMENT_REFERENCE = z.string().regex(/^[A-Z]{2,8}-[0-9]{4}-[0-9]{2,8}$/);
 const STEP_UP = {

@@ -1,7 +1,8 @@
 // The demo's AI model policies (Plan 14), built on the mock core. Memory
-// only. It refuses what core refuses (openapi 1.16.0), in core's order: the
-// body (422), the provider (409), the hospital (404), the rate (429), then
-// the code. Sample data only: no key or secret exists anywhere in it.
+// only. It refuses what core refuses (openapi 1.47.0), in core's order: the
+// body (422), our own model where the server doesn't serve it (422
+// own_model_not_allowed), the provider (409), the hospital (404), the rate
+// (429), then the code. Sample data only: no key or secret exists anywhere in it.
 import { ApiError } from "@mhai/api-client/errors";
 import type { Person, TeamMember } from "./contract";
 import type { MockCore } from "./mock";
@@ -46,6 +47,12 @@ export type ModelPolicyMockOptions = {
    * as the design's demo does, and Google Gemini, which Lakeside is on.
    */
   cloudProviders?: readonly CloudProvider[];
+  /**
+   * Whether the server serves our own answer model (core's
+   * `CORE_OWN_MODEL_ALLOWED`): turning it on is 422 `own_model_not_allowed`
+   * otherwise. On in the demo, so the switch can be tried.
+   */
+  ownModelAllowed?: boolean;
 };
 
 /** Sample policies and this month's use, by hospital id. */
@@ -89,7 +96,10 @@ function seed(now: number) {
   return { policies, usage };
 }
 
-/** The body as core checks it, else 422. */
+/**
+ * The body as core checks it, else 422. `own_model` is undefined when left
+ * out.
+ */
 function readBody(body: unknown): PolicyRecord {
   if (typeof body !== "object" || body === null || Array.isArray(body))
     return invalid();
@@ -109,17 +119,25 @@ function readBody(body: unknown): PolicyRecord {
     budget > BUDGET_MAX
   )
     invalid();
+  // Our own model: a boolean when sent, and never on with a provider.
+  const own = b.own_model;
+  if (own !== undefined && own !== null && typeof own !== "boolean") invalid();
+  if (own === true && p !== null) invalid();
   return {
     cloud_provider: p as CloudProvider | null,
     agreement_ref: ref as string | null,
     monthly_token_budget: budget as number,
+    own_model: typeof own === "boolean" ? own : undefined,
     updated_at: null,
   };
 }
 
 export function modelPolicyMock(
   core: MockCore,
-  { cloudProviders = ["anthropic", "gemini"] }: ModelPolicyMockOptions = {},
+  {
+    cloudProviders = ["anthropic", "gemini"],
+    ownModelAllowed = true,
+  }: ModelPolicyMockOptions = {},
 ): ModelPolicyClient {
   const { now, log } = core;
   const { policies, usage } = seed(now());
@@ -153,6 +171,8 @@ export function modelPolicyMock(
     setModelPolicy: (id, body, opts) =>
       core.write(opts, async (m) => {
         const next = readBody(body);
+        if (next.own_model === true && !ownModelAllowed)
+          fail(422, "own_model_not_allowed");
         if (
           next.cloud_provider !== null &&
           !cloudProviders.includes(next.cloud_provider)
@@ -167,10 +187,11 @@ export function modelPolicyMock(
         await core.checkCode(m, body);
         const before = policies.get(id);
         const previous = before?.cloud_provider ?? null;
-        // As core 1.35.0: own_model is kept while there is no provider and
-        // cleared when one is set (this form never sends it).
+        // As core 1.35.0: own_model as sent; left out, it is kept while
+        // there is no provider and cleared when one is set.
         const own =
-          next.cloud_provider === null && (before?.own_model ?? false);
+          next.cloud_provider === null &&
+          (next.own_model ?? before?.own_model ?? false);
         policies.set(id, { ...next, own_model: own, updated_at: iso(now()) });
         log(person(m), "model_policy_changed", {
           hospital: { id: h.id, name: h.name },

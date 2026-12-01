@@ -53,8 +53,9 @@ export type ModelPolicy = {
   cloud_provider: ReplyCloudProvider | null;
   /**
    * The provider, as a code (core 1.16.0): "anthropic", "gemini", "openai",
-   * "xai" or one added later. null: off, the hospital's answers are drafted
-   * by MHAI's own model.
+   * "xai" or one added later. null: no cloud provider; then `own_model` says
+   * whether Measured Health's own model answers, and with it off no model
+   * does (every question goes to clinician review).
    */
   provider_code: string | null;
   agreement_ref: string | null;
@@ -76,15 +77,23 @@ export type ModelPolicyIn = {
   /** Required with a provider; always null when off. */
   agreement_ref: string | null;
   monthly_token_budget: number;
+  /**
+   * Measured Health's own answer model (core 1.35.0): true only with no
+   * cloud provider. Left out, core keeps it while there is no provider and
+   * clears it when one is set.
+   */
+  own_model?: boolean;
 } & StepUp;
 
 export interface ModelPolicyClient {
   /** Platform admins and auditors. 404 when no such hospital. */
   getModelPolicy(hospitalId: string): Promise<ModelPolicy>;
   /**
-   * Platform admins only, with step-up. 422 on a bad body, 409 `conflict`
-   * when the provider isn't enabled on this deployment, 404 when no such
-   * hospital, 429 `rate_limited` after 10 writes a minute.
+   * Platform admins only, with step-up. 422 on a bad body, 422
+   * `own_model_not_allowed` (core 1.47.0; `validation_failed` before) when
+   * `own_model` is true and the server doesn't serve our own model, 409
+   * `conflict` when the provider isn't enabled on this deployment, 404 when
+   * no such hospital, 429 `rate_limited` after 10 writes a minute.
    */
   setModelPolicy(
     hospitalId: string,

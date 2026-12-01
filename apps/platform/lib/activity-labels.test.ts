@@ -118,7 +118,7 @@ describe("actionLabel", () => {
       "set the AI model to Anthropic (cloud)",
     );
     expect(actionLabel("model_policy_changed", "none")).toBe(
-      "set the AI model to MHAI's own model",
+      "set the AI model to no cloud provider",
     );
   });
   it("realistic targets read as the brief words them", () => {

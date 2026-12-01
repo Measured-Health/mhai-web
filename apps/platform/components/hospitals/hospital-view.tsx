@@ -12,7 +12,10 @@ import { Loading } from "../states/loading";
 import { DetailsSection } from "./details-section";
 import { FirstAdminSection } from "./first-admin-section";
 import { HospitalLinks } from "./hospital-links";
-import { ModelPolicySection } from "./model-policy-section";
+import {
+  ModelPolicySection,
+  NoAnswerModelWarning,
+} from "./model-policy-section";
 import { DangerZone } from "./danger-zone";
 import { RecentActions } from "./recent-actions";
 import { RemovalPanel } from "./removal-panel";
@@ -60,6 +63,7 @@ export function HospitalView({ id }: { id: string }) {
                 canAct={canAct}
                 onGone={() => void refetch()}
               />
+              <NoAnswerModelWarning hospital={h} />
               <HospitalLinks hospitalId={h.id} />
               <RemovalPanel hospital={h} />
               <HospitalHoldsSection
