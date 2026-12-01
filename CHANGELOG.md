@@ -6,6 +6,37 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **The question you were writing survives a sign-out (owner, 1 Dec 2026;
+  needs mhai-multiagent #318, core OpenAPI 1.49.0, and `CORE_DRAFTS=true`
+  on core).** Owner request: "auto save history in case a log out happens,
+  so we can auto resume". Sent consultations were already kept in history;
+  what was lost was the unsent consultation form (its fields and the linked
+  patient) when an idle sign-out, an expired session or a refused renewal
+  ended the session. Decided shape: the form is saved **server-side against
+  the account, never in browser storage** (ward computers are shared), about
+  5 seconds after typing stops, when the tab is hidden or the page left
+  (`keepalive`), and once more when the "Still there?" warning shows, while
+  the session is still valid. Never an empty form; trimmed to core's limits
+  (16 KiB). At the same person's next sign-in it is put back on the
+  consultation page with "We kept the question you were writing when you
+  were signed out" and **Discard**. It is deleted when sent, discarded or
+  emptied, on any manual sign-out (including "Sign out and delete"), and by
+  core on "Sign out everywhere", deactivation or removal, and after 24
+  hours. One draft per person (latest wins); calls are serialised so a late
+  save never lands after a delete. The BFF forwards exactly `GET`, `PUT` and
+  `DELETE me/draft` (the only PUT), checks the body and the reply strictly
+  (502 otherwise), and doesn't count a draft save as activity, so it never
+  holds a ward session open. No switch here: while core answers 404 (its
+  switch off, the default) the app sends nothing more for the session.
+- **Back to the page you were on after signing in again.** After an idle or
+  expired sign-out, the same person's next sign-in (with nothing owed at
+  first sign-in) lands on the page they were on, kept in memory only and
+  only from an allow-list of this app's pages (`/`, `/c/{id}` and the
+  clinician and admin pages; no query string, no other address), so it can
+  never be an open redirect. Another person signing in goes home as before.
+
 ### Changed
 
 - **Clearer wording when a result needs review and has no written answer.**

@@ -140,6 +140,7 @@ export function ConsultationForm({
   onFindPatient,
   onSubmit,
   onDirtyChange,
+  onValuesChange,
 }: {
   initial?: FormValues;
   /** The linked patient (from an alert or found by MRN); null if none. */
@@ -149,6 +150,8 @@ export function ConsultationForm({
   onFindPatient?(patient: PatientLink): void;
   onSubmit(q: QueryCreateIn): void;
   onDirtyChange?(dirty: boolean): void;
+  /** Every change, for the server-side draft (memory only here). */
+  onValuesChange?(values: FormValues): void;
 }) {
   const [v, setV] = useState<FormValues>(initial);
   const [errors, setErrors] = useState<
@@ -163,6 +166,9 @@ export function ConsultationForm({
   useEffect(() => {
     onDirtyChange?.(JSON.stringify(v) !== JSON.stringify(emptyForm));
   }, [v, onDirtyChange]);
+  useEffect(() => {
+    onValuesChange?.(v);
+  }, [v, onValuesChange]);
 
   const submit = () => {
     const r = validate(v);

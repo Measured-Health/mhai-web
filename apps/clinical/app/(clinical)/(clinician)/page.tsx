@@ -12,6 +12,7 @@ import { UnsavedGuard } from "@/components/states/unsaved-guard";
 import { Banner } from "@mhai/ui/banner";
 import { Button } from "@mhai/ui/button";
 import { useAuth } from "@/lib/auth/auth-context";
+import { useDraft, type Restored } from "@/lib/drafts/draft-context";
 import type { QueryCreateIn } from "@/lib/api/contract";
 import { ApiError } from "@/lib/api/errors";
 import { emptyForm, fromQuery, type FormValues } from "@/lib/form-schema";
@@ -88,11 +89,22 @@ function Home({
   // Remounts the form for a new starting point (an example, or after Discard).
   const [formKey, setFormKey] = useState(0);
   const [dirty, setDirty] = useState(false);
+  // The form's values as typed, for the server-side draft (memory only).
+  const [values, setValues] = useState<FormValues>(initial);
+  const draft = useDraft();
+  // The form was put back from before a sign-out: the notice, and whether
+  // its patient is no longer available.
+  const [restored, setRestored] = useState<{ patientRemoved: boolean } | null>(
+    null,
+  );
+  const discardRef = useRef<HTMLButtonElement>(null);
 
   const restart = (v: FormValues) => {
     setInitial(v);
+    setValues(v);
     setFormKey((k) => k + 1);
     setDirty(false);
+    setRestored(null);
     setStarted(true);
     // Sent, discarded or replaced: the alert's prefill is done with.
     setFromAlert(false);
@@ -148,6 +160,48 @@ function Home({
     dismissNotice();
     restart(emptyForm);
     window.history.pushState(null, "", `/?waiting=${localId}`);
+  };
+
+  // Every change is saved as the person's draft a few seconds later (or
+  // deleted once the form is empty): sent, discarded or replaced forms
+  // empty it through restart().
+  useEffect(() => {
+    if (waiting?.pending) return;
+    draft.track(values, patient);
+  }, [values, patient, waiting?.pending, draft]);
+
+  // A draft kept from before a sign-out: put back once, into a form nobody
+  // has started on (adjusted while rendering, like `?prefill=` below). One
+  // that arrives over a started form is dropped: the form being typed now
+  // wins, and is saved over it.
+  const offered = draft.restore;
+  const [seenRestore, setSeenRestore] = useState<Restored | null>(null);
+  if (offered && offered !== seenRestore) {
+    setSeenRestore(offered);
+    if (!dirty && !editing && !prefillToken && !waiting) {
+      setInitial(offered.values);
+      setValues(offered.values);
+      setFormKey((k) => k + 1);
+      setDirty(false);
+      setStarted(true);
+      setFromAlert(false);
+      setPatient(offered.patient);
+      setFound(false);
+      setLinkedOffline(false);
+      setRemoved(false);
+      setRestored({ patientRemoved: offered.patientRemoved });
+    }
+  }
+  // Applied or dropped, it is offered only once.
+  useEffect(() => {
+    if (offered) draft.takeRestore();
+  }, [offered, draft]);
+
+  const discardRestored = () => {
+    restart(emptyForm);
+    draft.discard();
+    // The notice is gone: the focus goes to the first field.
+    requestAnimationFrame(() => document.getElementById("age")?.focus());
   };
 
   const keepDraft = () => {
@@ -267,6 +321,31 @@ function Home({
                 Three quick sections. The more detail you give, the better the
                 answer.
               </p>
+              {restored && (
+                <div className="mb-4">
+                  <Banner
+                    tone="info"
+                    title="We kept the question you were writing when you were signed out"
+                  >
+                    {restored.patientRemoved && (
+                      <p>
+                        The patient it was linked to isn&apos;t available any
+                        more, so it isn&apos;t linked now.
+                      </p>
+                    )}
+                    <Button
+                      ref={discardRef}
+                      type="button"
+                      size="sm"
+                      variant="soft"
+                      className="mt-2"
+                      onClick={discardRestored}
+                    >
+                      Discard
+                    </Button>
+                  </Banner>
+                </div>
+              )}
               {fromAlert && (
                 <p className="mb-4 rounded-xl bg-mint-wash px-3.5 py-2.5 text-[13px] text-mint-deep">
                   {patient && !found
@@ -343,6 +422,7 @@ function Home({
                   if (unavailable) submit.reset();
                 }}
                 onDirtyChange={setDirty}
+                onValuesChange={setValues}
                 onSubmit={async (q) => {
                   if (submit.isPending || saving.current) return;
                   saving.current = true;

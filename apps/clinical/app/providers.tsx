@@ -8,6 +8,7 @@ import { ToastProvider } from "@mhai/ui/toast";
 import { AuthProvider } from "@/lib/auth/auth-context";
 import type { AuthClient, User } from "@/lib/auth/types";
 import { retryDelay, shouldRetry } from "@mhai/api-client/network";
+import { DraftProvider } from "@/lib/drafts/draft-context";
 import { OutboxProvider } from "@/lib/offline/outbox-context";
 import { SessionProvider } from "@/lib/session-store";
 
@@ -41,7 +42,10 @@ export function Providers({
           <AuthProvider client={auth?.client} initialUser={auth?.initialUser}>
             {/* Idle sign-out on every route, including /print, while signed in. */}
             <OutboxProvider>
-              <SessionGuard>{children}</SessionGuard>
+              {/* The unsent consultation, kept server-side across a sign-out. */}
+              <DraftProvider>
+                <SessionGuard>{children}</SessionGuard>
+              </DraftProvider>
             </OutboxProvider>
             {/* A backup code confirmed an action: its replacement, once. */}
             <NewBackupCode />

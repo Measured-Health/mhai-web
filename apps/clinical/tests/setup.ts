@@ -3,8 +3,13 @@ import "@testing-library/jest-dom/vitest";
 import "fake-indexeddb/auto";
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
+import { __clearMockDrafts } from "@/lib/api/draft";
 
-afterEach(() => cleanup());
+// The demo's drafts are module state: no test sees another's.
+afterEach(() => {
+  cleanup();
+  __clearMockDrafts();
+});
 
 // The offline outbox encrypts and writes to IndexedDB before the UI updates,
 // which can take over a second when the whole suite runs in parallel.

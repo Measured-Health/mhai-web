@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Providers } from "@/app/providers";
 import type { QueryCreateIn } from "@/lib/api/contract";
 import { ApiError } from "@/lib/api/errors";
+import { __mockDraft, __seedMockDraft } from "@/lib/api/draft";
 import {
   askFromAlert,
   patientFromAlert,
@@ -762,6 +763,85 @@ describe("Home: find a patient by MRN (core 1.29.0)", () => {
     await act(async () => answer(FOUND));
     expect(
       screen.queryByRole("group", { name: "About patient" }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("Home after a sign-out (draft autosave, core 1.49.0)", () => {
+  const FIELDS = {
+    age: "61",
+    sex: "female" as const,
+    urgency: "urgent" as const,
+    symptoms: ["Synthetic breathlessness"],
+    question: "Synthetic draft: breathless on exertion for a week. Next step?",
+    specialty: "",
+    history: "",
+  };
+  const signedIn = async () => {
+    await act(async () => {
+      render(
+        <Providers auth={{ initialUser: TEST_USER }}>
+          <Page />
+        </Providers>,
+      );
+    });
+  };
+
+  it("puts the kept question back with the notice, and Discard deletes it", async () => {
+    __seedMockDraft(TEST_USER.username, { fields: FIELDS });
+    await signedIn();
+    expect(
+      await screen.findByText(
+        "We kept the question you were writing when you were signed out",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Age/)).toHaveValue("61");
+    expect(screen.getByLabelText(/^Clinical question/)).toHaveValue(
+      FIELDS.question,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.getByLabelText(/^Age/)).toHaveValue("");
+    expect(
+      screen.queryByText(
+        "We kept the question you were writing when you were signed out",
+      ),
+    ).not.toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(__mockDraft(TEST_USER.username)).toBeUndefined(),
+    );
+  });
+
+  it("says when the linked patient is no longer available", async () => {
+    __seedMockDraft(TEST_USER.username, {
+      fields: FIELDS,
+      patient_id: "6f1c2b01-5e1d-4c3b-9a7e-000000000101",
+    });
+    await signedIn();
+    expect(
+      await screen.findByText(/The patient it was linked to/),
+    ).toBeInTheDocument();
+  });
+
+  it("sending the question deletes the draft", async () => {
+    __seedMockDraft(TEST_USER.username, { fields: FIELDS });
+    await signedIn();
+    await screen.findByText(
+      "We kept the question you were writing when you were signed out",
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Analyse/ }));
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/c/q2"));
+    await vi.waitFor(() =>
+      expect(__mockDraft(TEST_USER.username)).toBeUndefined(),
+    );
+  });
+
+  it("no draft: a fresh form and no notice", async () => {
+    await signedIn();
+    await act(async () => {});
+    expect(
+      screen.queryByText(
+        "We kept the question you were writing when you were signed out",
+      ),
     ).not.toBeInTheDocument();
   });
 });
