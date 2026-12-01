@@ -574,11 +574,20 @@ async function handle(req: Request, ctx: RouteContext<"/api/v1/[...path]">) {
     !(key && IDEMPOTENCY_KEY.test(key))
   )
     return json(422, { code: "invalid" });
-  // A call is activity (the idle clock), unless it is a background GET (a
-  // poll, not the person). The header is read here, never forwarded.
-  const background =
-    req.method === "GET" && req.headers.get("x-mhai-background") === "1";
-  if (!background) s = await activeSession(s);
+  // Only a write is activity here (the idle clock, and renewing core's
+  // token on activity). A read never is: the app polls the alert feed, the
+  // unread count, corrections, oversight, clearances and question status, so
+  // a tab left open would otherwise never go idle on the server. The
+  // person's own activity reaches the server through the keep-alive (POST
+  // /api/auth/session: pointer, key, wheel, scroll and touch, at most once a
+  // minute). A read still renews a token near its expiry (below), and
+  // readSession renews an expired one: neither moves the idle clock, so an
+  // abandoned tab ends here at the idle limit whatever core's clock says.
+  if (req.method !== "GET") {
+    const active = await activeSession(s);
+    if (!active) return json(401, { code: "session_expired" });
+    s = active;
+  }
   if (s.expiresAt - Date.now() < refreshWithinMs()) s = await refreshSession(s);
 
   let body: string | Uint8Array<ArrayBuffer> | undefined;

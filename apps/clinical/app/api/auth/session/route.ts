@@ -22,6 +22,6 @@ export async function POST(req: Request) {
     await clearSession();
     return json(401, { code: "session_expired" });
   }
-  await activeSession(s);
+  if (!(await activeSession(s))) return json(401, { code: "session_expired" });
   return json(204);
 }

@@ -1,5 +1,6 @@
 import { sealSync, unsealSync } from "@mhai/api-client/server/seal";
 import { cookies } from "next/headers";
+import { api } from "./api";
 import { refresher, resolveCurrent } from "./refresher";
 import { idleMinutesOf } from "../auth/idle";
 import type { FirstStep, Role, SignInResult, User } from "../auth/types";
@@ -11,13 +12,17 @@ export const MFA_TTL_S = 300;
 export const TRUST_COOKIE = "mhai_trusted";
 export const TRUST_TTL_S = 30 * 86_400;
 /**
- * Activity renews core's token when it is at least this old, so core's idle
- * clock (its last refresh) stays within about a minute of this one. Core's
+ * Activity renews core's token once it is this old: a quarter of the idle
+ * limit, at most 5 minutes (75 s for a 5-minute hospital). Core's idle
+ * check runs at refresh against its last refresh, so it lags this clock by
+ * at most this much; renewing less often than every minute keeps rotations
+ * well inside the refresher's 5-minute successor window
+ * (SUCCESSOR_KEEP_MS), so a lost reply never looks like token theft. Core's
  * access token lives 15 minutes; the session outlives it while it is used
- * within the hospital's idle limit (`user.idleMinutes`), and an expired
- * token is renewed on the next use.
+ * within the idle limit, and an expired token is renewed on the next use.
  */
-export const ACTIVITY_REFRESH_MS = 60_000;
+export const renewAfterMs = (idleLimitMs: number) =>
+  Math.min(idleLimitMs / 4, 5 * 60_000);
 
 export interface ServerSession {
   token: string;
@@ -103,6 +108,13 @@ async function renew(
 export async function readSession(
   now = Date.now(),
 ): Promise<ServerSession | null> {
+  const s = await rawSession();
+  if (!s || !live(s, now)) return null;
+  return s.expiresAt > now ? s : renew(s, now);
+}
+
+/** The sealed session as stored, whether or not it has gone idle. */
+async function rawSession(): Promise<ServerSession | null> {
   let s = unseal<ServerSession & { user: { role?: Role } }>(
     (await cookies()).get(SESSION_COOKIE)?.value,
   );
@@ -114,9 +126,7 @@ export async function readSession(
   if (s.refreshToken && refresher.isForgotten(s.refreshToken)) return null;
   // A cookie still holding a pair this process has rotated: use the newer
   // one (core denylists the old access token on refresh).
-  s = resolveCurrent(s);
-  if (!live(s, now)) return null;
-  return s.expiresAt > now ? s : renew(s, now);
+  return resolveCurrent(s);
 }
 
 export async function writeSession(s: ServerSession, now = Date.now()) {
@@ -153,22 +163,49 @@ export async function touchSession(
 }
 
 /**
- * The person is active (a proxied call or the keep-alive): touches the
- * session and renews a token older than ACTIVITY_REFRESH_MS, so core's idle
- * clock (its last refresh) follows this one. A failed renewal keeps the
- * current token, which is still valid (readSession renewed any expired
- * one). A token of unknown age (sealed before issuedAt was kept) is renewed
- * near its expiry by the proxy, as before.
+ * The person is active (a proxied write or the keep-alive): touches the
+ * session and renews a token older than renewAfterMs, so core's idle clock
+ * (its last refresh) follows this one. A renewal core refuses (401: the
+ * session was revoked, the account deactivated, the password reset, or
+ * signed out everywhere) ends the session here too: the cookie is cleared
+ * and the result is null. Any other failure keeps the current token, which
+ * is still valid (readSession renewed any expired one). A token of unknown
+ * age (sealed before issuedAt was kept) is renewed near its expiry by the
+ * proxy, as before.
  */
 export async function activeSession(
   s: ServerSession,
   now = Date.now(),
-): Promise<ServerSession> {
+): Promise<ServerSession | null> {
   let next: ServerSession = { ...s, lastSeenAt: now };
-  if (s.issuedAt !== undefined && now - s.issuedAt >= ACTIVITY_REFRESH_MS)
-    next = (await renew(next, now)) ?? next;
+  if (s.issuedAt !== undefined && now - s.issuedAt >= renewAfterMs(idleMs(s))) {
+    const renewed = await renew(next, now);
+    if (!renewed && s.refreshToken && refresher.isForgotten(s.refreshToken)) {
+      await clearSession();
+      return null;
+    }
+    next = renewed ?? next;
+  }
   await writeSession(next, now);
   return next;
+}
+
+/**
+ * Signs the stored session out upstream (best effort, even when idle: an
+ * idle session is only ever used to sign itself out), then clears the
+ * cookies. An expired token is renewed only to revoke it (core refuses the
+ * renewal of a session that has gone idle on its side, and ends it).
+ */
+export async function endSession(now = Date.now()) {
+  const s = await rawSession().catch(() => null);
+  let token = s && s.expiresAt > now ? s.token : null;
+  if (!token && s?.refreshToken) {
+    const r = await refresher.refreshOnce(s.refreshToken).catch(() => null);
+    token = r?.token ?? null;
+  }
+  if (token)
+    await api("/auth/logout", { method: "POST", token }).catch(() => {});
+  await clearSession();
 }
 
 /** Ends the session and any MFA step. The trusted-device cookie stays. */

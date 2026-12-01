@@ -351,7 +351,7 @@ sequenceDiagram
     end
     A-->>W: access token (15 min)
     W-->>U: httpOnly session cookie
-    loop while active (at most once a minute), or on the next use after the token expired
+    loop while active (token a quarter of the idle limit old, at most 5 min), or on the next use after the token expired
         W->>A: POST /auth/refresh
     end
     Note over U,W: hospital's idle timeout (5 min to 2 h, 30 by default): countdown 2 min before, then sign out

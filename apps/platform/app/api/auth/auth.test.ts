@@ -542,12 +542,12 @@ describe("keep-alive", () => {
     expect(await readSession()).not.toBeNull();
   });
 
-  it("a keep-alive within a minute of the token doesn't renew it", async () => {
+  it("a keep-alive within five minutes of the token doesn't renew it", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(T("09:00"));
     await signedIn();
     fetchMock.mockReset();
-    vi.setSystemTime(Date.parse("2026-10-20T09:00:30Z"));
+    vi.setSystemTime(T("09:04"));
     expect((await keepAlive(post())).status).toBe(204);
     expect(fetchMock).not.toHaveBeenCalled();
   });

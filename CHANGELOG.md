@@ -20,13 +20,28 @@ All notable changes to this project are documented here. The format follows
     range), with the warning 2 minutes before; it was fixed at 15. The
     signed-out notice no longer names a number of minutes.
   - **Both BFFs keep an idle clock and outlive the 15-minute token.** The
-    session cookie lasts the idle limit; activity (any proxied call except
-    a background GET, and a new keep-alive, `POST /api/auth/session` in the
-    clinical app, sent at most once a minute) moves the clock and renews a
-    token over a minute old, so core's idle check (at refresh) follows; an
-    expired token is renewed on the next use within the limit, and a
-    session core won't renew is over. Before, a session ended when its
+    session cookie lasts the idle limit. Activity moves the clock and
+    renews a token once it is a quarter of the idle limit old (at most 5
+    minutes; 75 s for a 5-minute hospital), so core's idle check (at
+    refresh) lags by at most that. Activity is the keep-alive (new in the
+    clinical app: `POST /api/auth/session`, sent on pointer, key, wheel,
+    scroll and touch at most once a minute) and, in the clinical app, any
+    proxied write (never a read, so its polls can't keep an abandoned tab
+    alive), in the platform app any proxied call but a background GET. An
+    expired token is renewed on the next use within the limit; a renewal
+    core refuses (401) ends the session. Before, a session ended when its
     token did, so nothing longer than 15 minutes could hold.
+  - **The refresher keeps a rotation's successor for 5 minutes** (was 1),
+    so a reply lost on the way (an aborted request) can't make the
+    browser's next call replay the old refresh token and trip core's theft
+    detection.
+  - **Clinical sign-out signs an idle session out upstream too** (it used
+    the live session, so an idle one never reached core's /auth/logout).
+  - Known limits: the idle limit is fixed at sign-in (a hospital's lowered
+    setting applies at the next sign-in; core applies it at the next
+    refresh); a renewal outage signs people out (fails closed); a stolen
+    session cookie's refresh token is usable until the idle limit after the
+    last activity.
 
 ### Added
 

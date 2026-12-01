@@ -69,13 +69,29 @@ describe("createRefresher (core's POST /auth/refresh {refresh_token})", () => {
     expect(r.successor("r3")).toBeNull();
   });
 
-  it("past the minute, a stale token goes to core unchanged (its reuse check runs)", async () => {
+  it("keeps a successor for five minutes: a lost reply's old token still resolves", async () => {
     vi.useFakeTimers();
     try {
       const call = vi.fn(async () => ok(2));
       const r = createRefresher(call);
       await r.refreshOnce("r1");
-      await vi.advanceTimersByTimeAsync(61_000);
+      // Well past the BFFs' renewal on activity (at most every 75 s).
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      expect(r.successor("r1")?.refreshToken).toBe("r2");
+      expect(await r.refreshOnce("r1")).toMatchObject({ refreshToken: "r2" });
+      expect(call).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("past the five minutes, a stale token goes to core unchanged (its reuse check runs)", async () => {
+    vi.useFakeTimers();
+    try {
+      const call = vi.fn(async () => ok(2));
+      const r = createRefresher(call);
+      await r.refreshOnce("r1");
+      await vi.advanceTimersByTimeAsync(5 * 60_000 + 1000);
       expect(r.successor("r1")).toBeNull();
       await r.refreshOnce("r1");
       expect(call).toHaveBeenCalledTimes(2);

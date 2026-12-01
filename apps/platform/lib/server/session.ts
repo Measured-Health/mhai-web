@@ -14,12 +14,17 @@ export const MFA_TTL_S = 300;
  */
 export const IDLE_LIMIT_MS = 3_600_000;
 /**
- * Activity renews core's token when it is at least this old, so core's idle
- * clock (its last refresh) stays within about a minute of this one. Core's
+ * Activity renews core's token once it is this old: a quarter of the idle
+ * limit, at most 5 minutes (75 s for a 5-minute hospital). Core's idle
+ * check runs at refresh against its last refresh, so it lags this clock by
+ * at most this much; renewing less often than every minute keeps rotations
+ * well inside the refresher's 5-minute successor window
+ * (SUCCESSOR_KEEP_MS), so a lost reply never looks like token theft. Core's
  * access token lives 15 minutes; the session outlives it while it is used
  * within the idle limit, and an expired token is renewed on the next use.
  */
-export const ACTIVITY_REFRESH_MS = 60_000;
+export const renewAfterMs = (idleLimitMs: number) =>
+  Math.min(idleLimitMs / 4, 5 * 60_000);
 
 export type FirstStep = "password" | "terms" | "mfa";
 
@@ -164,20 +169,32 @@ export async function touchSession(
 }
 
 /**
- * The person is active (a proxied call or the keep-alive): touches the
- * session and renews a token older than ACTIVITY_REFRESH_MS, so core's idle
- * clock (its last refresh) follows this one. A failed renewal keeps the
- * current token, which is still valid (readSession renewed any expired
- * one). A token of unknown age (sealed before issuedAt was kept) is renewed
- * near its expiry by the proxy, as before.
+ * The person is active (a proxied write or the keep-alive): touches the
+ * session and renews a token older than renewAfterMs, so core's idle clock
+ * (its last refresh) follows this one. A renewal core refuses (401: the
+ * session was revoked, the account deactivated, the password reset, or
+ * signed out everywhere) ends the session here too: the cookie is cleared
+ * and the result is null. Any other failure keeps the current token, which
+ * is still valid (readSession renewed any expired one). A token of unknown
+ * age (sealed before issuedAt was kept) is renewed near its expiry by the
+ * proxy, as before.
  */
 export async function activeSession(
   s: ServerSession,
   now = Date.now(),
-): Promise<ServerSession> {
+): Promise<ServerSession | null> {
   let next: ServerSession = { ...s, lastSeenAt: now };
-  if (s.issuedAt !== undefined && now - s.issuedAt >= ACTIVITY_REFRESH_MS)
-    next = (await renew(next, now)) ?? next;
+  if (
+    s.issuedAt !== undefined &&
+    now - s.issuedAt >= renewAfterMs(IDLE_LIMIT_MS)
+  ) {
+    const renewed = await renew(next, now);
+    if (!renewed && s.refreshToken && refresher.isForgotten(s.refreshToken)) {
+      await clearSession();
+      return null;
+    }
+    next = renewed ?? next;
+  }
   await writeSession(next, now);
   return next;
 }

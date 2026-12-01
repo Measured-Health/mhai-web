@@ -117,16 +117,25 @@ describe("platform session past its token", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("activity renews a token over a minute old, so core's idle clock follows", async () => {
+  it("activity renews a token over five minutes old, so core's idle clock follows", async () => {
     await writeSession(R, T0);
-    const fresh = await activeSession(R, T0 + 30_000);
-    expect(fresh.token).toBe(TOKEN);
+    const fresh = await activeSession(R, T0 + 5 * 60_000 - 1000);
+    expect(fresh?.token).toBe(TOKEN);
     expect(fetchMock).not.toHaveBeenCalled();
     fetchMock.mockResolvedValueOnce(rotated(2));
-    const now = T0 + 61_000;
-    const s = await activeSession(fresh, now);
+    const now = T0 + 5 * 60_000;
+    const s = await activeSession(fresh!, now);
     expect(s).toMatchObject({ token: "tok-2", issuedAt: now, lastSeenAt: now });
     expect(refreshes()).toBe(1);
+  });
+
+  it("a renewal core refuses on activity ends the session", async () => {
+    await writeSession(R, T0);
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ code: "unauthenticated" }, { status: 401 }),
+    );
+    expect(await activeSession(R, T0 + 6 * 60_000)).toBeNull();
+    expect(jar.values.has(SESSION_COOKIE)).toBe(false);
   });
 
   it("a failed renewal on activity keeps the current token", async () => {

@@ -781,7 +781,7 @@ describe("the idle clock (owner, 1 Dec 2026: longer idle timeouts)", () => {
     expect(await readSession()).toBeNull();
   });
 
-  it("a keep-alive moves the idle clock and renews a token over a minute old", async () => {
+  it("a keep-alive moves the idle clock and renews a token over five minutes old", async () => {
     await signedIn({ idle_timeout_minutes: 30 });
     at(10 * MIN);
     upstream.mockResolvedValueOnce(rotated(2));
@@ -796,9 +796,42 @@ describe("the idle clock (owner, 1 Dec 2026: longer idle timeouts)", () => {
     expect(await readSession()).toBeNull();
   });
 
-  it("a keep-alive within a minute of the token doesn't renew it", async () => {
+  it("renews on activity at a quarter of the idle limit, at most 5 minutes", async () => {
+    await signedIn({ idle_timeout_minutes: 5 });
+    at(74_000);
+    expect((await keepAlive(post())).status).toBe(204);
+    expect(refreshes()).toBe(0);
+    at(75_000);
+    upstream.mockResolvedValueOnce(rotated(2));
+    expect((await keepAlive(post())).status).toBe(204);
+    expect(refreshes()).toBe(1);
+  });
+
+  it("a keep-alive whose renewal core refuses ends the session", async () => {
     await signedIn({ idle_timeout_minutes: 30 });
-    at(30_000);
+    at(6 * MIN);
+    upstream.mockRejectedValueOnce(new UpstreamError(401, "unauthenticated"));
+    const res = await keepAlive(post());
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ code: "session_expired" });
+    expect(jar.values.get(SESSION_COOKIE)).toBeUndefined();
+  });
+
+  it("signing out an idle session still signs it out upstream", async () => {
+    await signedIn({ idle_timeout_minutes: 5 });
+    at(6 * MIN); // idle here, token still valid
+    upstream.mockResolvedValueOnce(undefined);
+    expect((await logout(post())).status).toBe(204);
+    expect(upstream).toHaveBeenLastCalledWith("/auth/logout", {
+      method: "POST",
+      token: "tok",
+    });
+    expect(jar.values.get(SESSION_COOKIE)).toBeUndefined();
+  });
+
+  it("a keep-alive within five minutes of the token doesn't renew it", async () => {
+    await signedIn({ idle_timeout_minutes: 30 });
+    at(4 * MIN);
     expect((await keepAlive(post())).status).toBe(204);
     expect(refreshes()).toBe(0);
   });

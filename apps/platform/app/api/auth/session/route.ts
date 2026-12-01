@@ -23,6 +23,6 @@ export async function POST(req: Request) {
     await endSession();
     return sessionExpired();
   }
-  await activeSession(s);
+  if (!(await activeSession(s))) return sessionExpired();
   return json(204);
 }
