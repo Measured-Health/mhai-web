@@ -115,7 +115,7 @@ export async function readSession(
 
 /** The sealed session as stored, whether or not it has gone idle. */
 async function rawSession(): Promise<ServerSession | null> {
-  let s = unseal<ServerSession & { user: { role?: Role } }>(
+  const s = unseal<ServerSession & { user: { role?: Role } }>(
     (await cookies()).get(SESSION_COOKIE)?.value,
   );
   if (!s || typeof s.expiresAt !== "number" || !s.user) return null;
