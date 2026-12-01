@@ -236,7 +236,7 @@ function seedSettings(): HospitalSettingsOut {
     // Core has no reviewing by specialty, single sign-on or invites yet.
     reviewers_share_specialty: false,
     require_mfa_for_clinicians: true,
-    idle_timeout_minutes: 15,
+    idle_timeout_minutes: 30,
     allow_trust_device: true,
     sso: { status: "not_set_up", domain: null },
     allowed_email_domains: [],
@@ -251,7 +251,7 @@ function seedSettings(): HospitalSettingsOut {
     ],
     limits: {
       review_overdue_hours: [1, 2, 4, 8, 24],
-      idle_timeout_minutes: [5, 10, 15, 30],
+      idle_timeout_minutes: [5, 10, 15, 30, 60, 120],
     },
     version: 1,
   };

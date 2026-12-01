@@ -109,18 +109,18 @@ test("after 15 idle minutes the app signs out", async ({ page }) => {
   await page.clock.install();
   await signIn(page, "ada.bakare@measured-health.example");
 
-  // The warning comes at 13 minutes...
-  await page.clock.fastForward("13:00");
+  // The warning comes at 58 minutes...
+  await page.clock.fastForward("58:00");
   const warning = page.getByRole("dialog", {
     name: "You'll be signed out in 2 minutes",
   });
   await expect(warning).toBeVisible();
 
-  // ...and the sign-out at 15.
+  // ...and the sign-out at 60.
   await page.clock.fastForward("02:05");
   await expect(page).toHaveURL(/\/sign-in$/);
   await expect(
-    page.getByText("You were signed out after 15 minutes without activity."),
+    page.getByText("You were signed out after 60 minutes without activity."),
   ).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Platform" })).toHaveCount(
     0,

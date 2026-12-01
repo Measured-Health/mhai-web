@@ -386,8 +386,8 @@ change that demo. Nothing is kept in browser storage.
 **The auditor** (Amara Eze) sees every hospital, the team and the activity,
 with no buttons to change anything; the server refuses an auditor's changes
 too. On Team, nobody can change their own role or remove themselves: another
-platform admin can. The app signs out after 15 minutes without activity,
-with a warning at 13, and keeps nothing in browser storage.
+platform admin can. The app signs out after 60 minutes without activity,
+with a warning at 58, and keeps nothing in browser storage.
 
 In live mode, set `MHAI_API_URL` as for the clinical app.
 **`PLATFORM_SESSION_SECRET` is required in live mode**: at least 32

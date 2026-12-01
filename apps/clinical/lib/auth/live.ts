@@ -95,6 +95,7 @@ export function createLiveAuthClient({
     async signOut() {
       await call("/logout").catch(() => {});
     },
+    keepAlive: () => call<void>("/session"),
     acceptTerms: () => call("/terms"),
     changePassword: (current, next) => call("/password", { current, next }),
     startMfaSetup: () => call("/mfa/setup"),

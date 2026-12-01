@@ -11,10 +11,10 @@ import {
   sessionExpired,
 } from "@/lib/server/http";
 import {
+  activeSession,
   clearSession,
   endSession,
   readSession,
-  touchSession,
 } from "@/lib/server/session";
 
 const MAX_BODY = 64 * 1024;
@@ -493,7 +493,12 @@ async function handle(req: Request, ctx: RouteContext<"/api/v1/[...path]">) {
   // never forwarded: only the headers listed below go upstream.
   const background =
     method === "GET" && req.headers.get("x-mhai-background") === "1";
-  if (!background) s = await touchSession(s);
+  if (!background) {
+    // Null: core refused to renew (the session ended there); cookie cleared.
+    const active = await activeSession(s);
+    if (!active) return sessionExpired();
+    s = active;
+  }
   if (s.expiresAt - Date.now() < refreshWithinMs()) s = await refreshSession(s);
 
   const body = method === "GET" ? undefined : await req.text();

@@ -20,6 +20,8 @@ export interface ApiUser {
   must_change_password?: boolean;
   terms_accepted_at?: string | null;
   recovery_codes_left?: number | null;
+  /** The hospital's idle sign-out in minutes (core Plan 2). */
+  idle_timeout_minutes?: number;
   /**
    * Switches the API turned on for this person (assumed). `named_access`
    * (Plan 11) counts only with Analysis on and the named sign-off key set.

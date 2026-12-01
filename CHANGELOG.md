@@ -6,6 +6,43 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Longer idle timeouts (owner, 1 Dec 2026; needs mhai-multiagent's
+  matching change).** Decisions: a hospital admin's "Sign out after
+  inactivity" now offers 5, 10, 15, 30 minutes, 1 hour and 2 hours (core's
+  limits), and a new hospital starts at 30 minutes (was 15); existing
+  hospitals keep their saved choice, and a longer one still needs the
+  admin's two-step code. Platform accounts are signed out after 60 idle
+  minutes (was 15). Core's access token still lives 15 minutes.
+  - **Clinical app:** the idle sign-out follows the hospital's choice
+    (core's `idle_timeout_minutes` at sign-in; 30 when absent or out of
+    range), with the warning 2 minutes before; it was fixed at 15. The
+    signed-out notice no longer names a number of minutes.
+  - **Both BFFs keep an idle clock and outlive the 15-minute token.** The
+    session cookie lasts the idle limit. Activity moves the clock and
+    renews a token once it is a quarter of the idle limit old (at most 5
+    minutes; 75 s for a 5-minute hospital), so core's idle check (at
+    refresh) lags by at most that. Activity is the keep-alive (new in the
+    clinical app: `POST /api/auth/session`, sent on pointer, key, wheel,
+    scroll and touch at most once a minute) and, in the clinical app, any
+    proxied write (never a read, so its polls can't keep an abandoned tab
+    alive), in the platform app any proxied call but a background GET. An
+    expired token is renewed on the next use within the limit; a renewal
+    core refuses (401) ends the session. Before, a session ended when its
+    token did, so nothing longer than 15 minutes could hold.
+  - **The refresher keeps a rotation's successor for 5 minutes** (was 1),
+    so a reply lost on the way (an aborted request) can't make the
+    browser's next call replay the old refresh token and trip core's theft
+    detection.
+  - **Clinical sign-out signs an idle session out upstream too** (it used
+    the live session, so an idle one never reached core's /auth/logout).
+  - Known limits: the idle limit is fixed at sign-in (a hospital's lowered
+    setting applies at the next sign-in; core applies it at the next
+    refresh); a renewal outage signs people out (fails closed); a stolen
+    session cookie's refresh token is usable until the idle limit after the
+    last activity.
+
 ### Added
 
 - **HL7 v2 message files in the platform app (core openapi 1.42.0).** The

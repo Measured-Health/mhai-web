@@ -94,6 +94,67 @@ const session = (expiresInMs = 10 * 60_000) =>
   });
 
 describe("clinical API proxy", () => {
+  describe("the idle clock (reads are never activity)", () => {
+    const aged = async () => {
+      const now = Date.now();
+      await writeSession({
+        token: "tok",
+        refreshToken: "rtok",
+        expiresAt: now + 10 * 60_000,
+        issuedAt: now - 6 * 60_000,
+        lastSeenAt: now - 6 * 60_000,
+        user: TEST_USER,
+        steps: [],
+      });
+      return now - 6 * 60_000;
+    };
+    const refreshes = () =>
+      fetchMock.mock.calls.filter(([u]) => String(u).endsWith("/auth/refresh"))
+        .length;
+
+    it("a read (a poll) leaves the idle clock alone and doesn't renew the token", async () => {
+      const seen = await aged();
+      fetchMock.mockResolvedValueOnce(Response.json({ status: "processing" }));
+      expect((await GET(get(), ctx("queries", "q1"))).status).toBe(200);
+      expect(refreshes()).toBe(0);
+      expect((await readSession())?.lastSeenAt).toBe(seen);
+    });
+
+    it("a write moves the idle clock and renews a token over five minutes old", async () => {
+      const seen = await aged();
+      fetchMock
+        .mockResolvedValueOnce(
+          Response.json({
+            access_token: "tok2",
+            refresh_token: "rtok2",
+            expires_in: 900,
+          }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({ query_id: "q2" }, { status: 202 }),
+        );
+      expect(
+        (await POST(post(JSON.stringify(ASK)), ctx("queries"))).status,
+      ).toBe(202);
+      expect(refreshes()).toBe(1);
+      const s = await readSession();
+      expect(s?.lastSeenAt).toBeGreaterThan(seen);
+      expect(s?.token).toBe("tok2");
+    });
+
+    it("a write whose renewal core refuses ends the session before upstream", async () => {
+      await aged();
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ code: "unauthenticated" }, { status: 401 }),
+      );
+      const res = await POST(post(JSON.stringify(ASK)), ctx("queries"));
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ code: "session_expired" });
+      expect(jar.values.get(SESSION_COOKIE)).toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("forwards with the bearer token only, and never caches", async () => {
     await session();
     fetchMock.mockResolvedValueOnce(Response.json({ status: "processing" }));
@@ -371,7 +432,6 @@ describe("clinical API proxy", () => {
 
   it("keeps the old token when the refresh fails", async () => {
     await session(60_000);
-    const before = jar.values.get(SESSION_COOKIE);
     fetchMock
       .mockResolvedValueOnce(Response.json({}, { status: 500 }))
       .mockResolvedValueOnce(Response.json({}));
@@ -379,12 +439,16 @@ describe("clinical API proxy", () => {
     expect(
       (fetchMock.mock.calls[1] as [string, RequestInit])[1].headers,
     ).toMatchObject({ Authorization: "Bearer tok" });
-    expect(jar.values.get(SESSION_COOKIE)).toBe(before);
+    // The same token pair is kept (the cookie is rewritten only to move the
+    // idle clock).
+    expect(await readSession()).toMatchObject({
+      token: "tok",
+      refreshToken: "rtok",
+    });
   });
 
   it("ignores a malformed refresh reply", async () => {
     await session(60_000);
-    const before = jar.values.get(SESSION_COOKIE);
     fetchMock
       .mockResolvedValueOnce(
         Response.json({ access_token: "t2", expires_in: 900 }), // no refresh_token
@@ -394,12 +458,16 @@ describe("clinical API proxy", () => {
     expect(
       (fetchMock.mock.calls[1] as [string, RequestInit])[1].headers,
     ).toMatchObject({ Authorization: "Bearer tok" });
-    expect(jar.values.get(SESSION_COOKIE)).toBe(before);
+    // The same token pair is kept (the cookie is rewritten only to move the
+    // idle clock).
+    expect(await readSession()).toMatchObject({
+      token: "tok",
+      refreshToken: "rtok",
+    });
   });
 
   it("409 (rotated elsewhere): keeps the current token and session", async () => {
     await session(60_000);
-    const before = jar.values.get(SESSION_COOKIE);
     fetchMock
       .mockResolvedValueOnce(
         Response.json({ code: "conflict" }, { status: 409 }),
@@ -410,7 +478,12 @@ describe("clinical API proxy", () => {
     expect(
       (fetchMock.mock.calls[1] as [string, RequestInit])[1].headers,
     ).toMatchObject({ Authorization: "Bearer tok" });
-    expect(jar.values.get(SESSION_COOKIE)).toBe(before);
+    // The same token pair is kept (the cookie is rewritten only to move the
+    // idle clock).
+    expect(await readSession()).toMatchObject({
+      token: "tok",
+      refreshToken: "rtok",
+    });
   });
 
   it("a session sealed before refresh tokens never calls refresh", async () => {

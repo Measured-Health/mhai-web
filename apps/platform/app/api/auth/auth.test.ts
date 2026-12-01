@@ -13,7 +13,13 @@ const jar = vi.hoisted(() => {
 });
 vi.mock("next/headers", () => ({ cookies: async () => jar }));
 
-import { MFA_COOKIE, SESSION_COOKIE, readSession } from "@/lib/server/session";
+import {
+  IDLE_LIMIT_MS,
+  MFA_COOKIE,
+  SESSION_COOKIE,
+  readSession,
+  writeSession,
+} from "@/lib/server/session";
 import { __resetRefreshCacheForTests, refreshOnce } from "@/lib/server/refresh";
 import { POST as login } from "./login/route";
 import { POST as mfa } from "./mfa/route";
@@ -435,21 +441,50 @@ describe("session", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.parse("2026-10-20T09:00:00Z"));
     await signedIn();
-    vi.setSystemTime(Date.parse("2026-10-20T09:15:01Z"));
+    vi.setSystemTime(Date.parse("2026-10-20T10:00:01Z"));
+    fetchMock.mockReset();
+    // Its token has expired too: renewed only to revoke it.
+    fetchMock.mockResolvedValueOnce(
+      reply({
+        access_token: "tok-2",
+        refresh_token: "rtok-2",
+        expires_in: 900,
+      }),
+    );
     fetchMock.mockResolvedValueOnce(reply());
     const res = await session();
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ code: "session_expired" });
     expect(jar.values.get(SESSION_COOKIE)).toBeUndefined();
-    // The idle token is only ever used to revoke itself.
-    expect(lastCall()[0]).toBe("http://api.test/api/v1/auth/logout");
+    expect(calls().map(([u]) => u)).toEqual([
+      "http://api.test/api/v1/auth/refresh",
+      "http://api.test/api/v1/auth/logout",
+    ]);
+    expect(new Headers(lastCall()[1].headers).get("Authorization")).toBe(
+      "Bearer tok-2",
+    );
+  });
+
+  it("an idle session whose renewal core refuses is cleared without a logout", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.parse("2026-10-20T09:00:00Z"));
+    await signedIn();
+    vi.setSystemTime(Date.parse("2026-10-20T10:30:00Z"));
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(reply({ code: "unauthenticated" }, 401));
+    const res = await session();
+    expect(res.status).toBe(401);
+    expect(jar.values.get(SESSION_COOKIE)).toBeUndefined();
+    expect(calls().map(([u]) => u)).toEqual([
+      "http://api.test/api/v1/auth/refresh",
+    ]);
   });
 
   it("refuses account changes on an idle session before calling upstream", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.parse("2026-10-20T09:00:00Z"));
     await signedIn();
-    vi.setSystemTime(Date.parse("2026-10-20T09:15:01Z"));
+    vi.setSystemTime(Date.parse("2026-10-20T10:00:01Z"));
     fetchMock.mockReset();
     const res = await password(post({ current: "a", next: "b".repeat(12) }));
     expect(res.status).toBe(401);
@@ -472,18 +507,48 @@ describe("session", () => {
 describe("keep-alive", () => {
   const T = (hm: string) => Date.parse(`2026-10-20T${hm}:00Z`);
 
-  it("keep-alive moves lastSeenAt and returns 204", async () => {
+  it("keep-alive moves lastSeenAt, renews the token and returns 204", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(T("09:00"));
     await signedIn();
     fetchMock.mockReset();
     vi.setSystemTime(T("09:14"));
+    fetchMock.mockResolvedValueOnce(
+      reply({
+        access_token: "tok-2",
+        refresh_token: "rtok-2",
+        expires_in: 900,
+      }),
+    );
     const res = await keepAlive(post());
     expect(res.status).toBe(204);
     expect(await res.text()).toBe("");
-    expect((await readSession())?.lastSeenAt).toBe(T("09:14"));
-    vi.setSystemTime(T("09:28"));
+    expect(await readSession()).toMatchObject({
+      lastSeenAt: T("09:14"),
+      token: "tok-2",
+    });
+    expect(calls().map(([u]) => u)).toEqual([
+      "http://api.test/api/v1/auth/refresh",
+    ]);
+    // 59 minutes on: still on (its token renewed when expired).
+    vi.setSystemTime(T("10:13"));
+    fetchMock.mockResolvedValueOnce(
+      reply({
+        access_token: "tok-3",
+        refresh_token: "rtok-3",
+        expires_in: 900,
+      }),
+    );
     expect(await readSession()).not.toBeNull();
+  });
+
+  it("a keep-alive within five minutes of the token doesn't renew it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(T("09:00"));
+    await signedIn();
+    fetchMock.mockReset();
+    vi.setSystemTime(T("09:04"));
+    expect((await keepAlive(post())).status).toBe(204);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -491,9 +556,14 @@ describe("keep-alive", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(T("09:00"));
     await signedIn();
+    // Idle while its token is still valid (last seen over 60 minutes ago).
+    vi.setSystemTime(T("09:30"));
+    await writeSession({
+      ...(await readSession())!,
+      lastSeenAt: Date.now() - IDLE_LIMIT_MS - 1000,
+    });
     fetchMock.mockReset();
     fetchMock.mockResolvedValueOnce(reply());
-    vi.setSystemTime(Date.parse("2026-10-20T09:15:01Z"));
     const res = await keepAlive(post());
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ code: "session_expired" });

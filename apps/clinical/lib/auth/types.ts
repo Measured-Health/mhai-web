@@ -25,6 +25,11 @@ export interface User {
   /** Backup codes ready to use (one; 0 when it needs remaking), or null when unknown. */
   backupCodesLeft: number | null;
   /**
+   * The hospital's idle sign-out, in minutes (lib/auth/idle.ts). Absent in
+   * sessions sealed before it was kept: the default then.
+   */
+  idleMinutes?: number;
+  /**
    * Switches the API turned on for this person. Absent means off. `named`
    * (Plan 11) is present only when on: the API's `named_access` is true,
    * Analysis is on and the named sign-off key is set.
@@ -172,6 +177,12 @@ export interface AuthClient {
   listDevices(): Promise<Device[]>;
   signOutDevice(id: string): Promise<void>;
   signOutEverywhere(): Promise<void>;
+  /**
+   * Tells the server the person is active, so its idle clock agrees with
+   * the screen's. `session_expired` when the session is already over.
+   * Absent in clients with no server session (nothing to keep alive).
+   */
+  keepAlive?(): Promise<void>;
 }
 
 /** Measured Health's own staff: they use the platform admin app, never this one. */

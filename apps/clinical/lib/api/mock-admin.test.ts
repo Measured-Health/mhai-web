@@ -503,7 +503,7 @@ describe("hospital settings", () => {
     const s = await a.getSettings();
     for (const p of [
       { require_mfa_for_clinicians: false },
-      { idle_timeout_minutes: 30 },
+      { idle_timeout_minutes: 60 },
     ])
       expect(
         await code(a.updateSettings({ version: s.version, ...p }, null)),
@@ -511,16 +511,16 @@ describe("hospital settings", () => {
     expect(
       await code(
         a.updateSettings(
-          { version: s.version, idle_timeout_minutes: 30 },
+          { version: s.version, idle_timeout_minutes: 60 },
           WRONG,
         ),
       ),
     ).toBe("403 mfa_invalid");
     const saved = await a.updateSettings(
-      { version: s.version, idle_timeout_minutes: 30 },
+      { version: s.version, idle_timeout_minutes: 60 },
       GOOD,
     );
-    expect(saved.idle_timeout_minutes).toBe(30);
+    expect(saved.idle_timeout_minutes).toBe(60);
     // Trusted devices back on (after switching them off) loosens too.
     const off = await a.updateSettings(
       { version: saved.version, allow_trust_device: false },

@@ -15,6 +15,7 @@ describe("toUser", () => {
       hospital: null,
       mfaEnabled: false,
       backupCodesLeft: null,
+      idleMinutes: 30,
     });
     expect(
       toUser({ username: "u", role: "clinician", full_name: "Dr. Ana Reyes" })

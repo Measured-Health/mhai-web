@@ -3,7 +3,7 @@ import { api } from "./api";
 
 /**
  * This process's refresher (core's POST /auth/refresh {refresh_token}),
- * with each rotation's successor for a minute. Per process: one BFF
+ * with each rotation's successor for five minutes. Per process: one BFF
  * instance per app (TODO.md, "a shared refresh store").
  */
 export const refresher = createRefresher((body) =>

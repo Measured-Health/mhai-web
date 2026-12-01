@@ -21,7 +21,7 @@ export function Providers({ children }: { children: ReactNode }) {
       <ToastProvider>
         <AuthProvider>
           {children}
-          {/* The 15-minute idle sign-out, on every page while signed in. */}
+          {/* The 60-minute idle sign-out, on every page while signed in. */}
           <IdleGuard />
           {/* A backup code confirmed an action: its replacement, once. */}
           <NewBackupCode />

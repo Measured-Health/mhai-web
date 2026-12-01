@@ -26,7 +26,7 @@ A bug isn't found until a test fails because of it. A fix isn't done until that 
 
 ## Edge cases to try
 
-- **Time:** day and month turns, an end date exactly now, `named_until` passing while the page is open, the 72-hour outbox limit, the 15-minute idle sign-out.
+- **Time:** day and month turns, an end date exactly now, `named_until` passing while the page is open, the 72-hour outbox limit, the idle sign-out (the hospital's 5 minutes to 2 hours in the clinical app, 60 minutes in the platform app; the session outliving core's 15-minute token).
 - **Sign-out and sign-in:** a second sign-in in the same tab, another user at the same PC, idle versus manual sign-out (the outbox differs).
 - **Replies:** a missing or extra key, `null` where a number is expected, a 1–4 shown, an unknown status, a 409, a 403 with an ending code, a slow or failed upstream (503).
 - **Roles:** auditor versus platform admin, clinician without `hospital_admin`, two-step off, owed first-sign-in steps.

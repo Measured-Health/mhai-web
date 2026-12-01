@@ -1,4 +1,5 @@
 import type { ApiUser } from "../api/auth-contract";
+import { idleMinutesOf } from "../auth/idle";
 import { analysisSignedOff, namedSignedOff } from "./features";
 import type { FirstStep, Role, User } from "../auth/types";
 
@@ -59,6 +60,7 @@ export function toUser(u: ApiUser): User {
     hospital: hospitalName(u.hospital),
     mfaEnabled: u.mfa_enabled === true,
     backupCodesLeft: u.recovery_codes_left ?? null,
+    idleMinutes: idleMinutesOf(u.idle_timeout_minutes),
     // On only when the API says so and the hospital has signed it off.
     // Named access is on only when the API's `named_access` is true,
     // Analysis is on and the named sign-off key is set: the key can only

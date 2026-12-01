@@ -1,5 +1,5 @@
 import { forbidden, json, sameOrigin, sessionExpired } from "@/lib/server/http";
-import { endSession, readSession, touchSession } from "@/lib/server/session";
+import { activeSession, endSession, readSession } from "@/lib/server/session";
 
 /** The signed-in user and owed steps. Reading it doesn't count as activity. */
 export async function GET() {
@@ -23,6 +23,6 @@ export async function POST(req: Request) {
     await endSession();
     return sessionExpired();
   }
-  await touchSession(s);
+  if (!(await activeSession(s))) return sessionExpired();
   return json(204);
 }

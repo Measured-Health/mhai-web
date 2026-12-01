@@ -16,7 +16,7 @@ const SIGNED_OUT: Record<
 > = {
   idle: {
     tone: "info",
-    title: "You were signed out after 15 minutes without activity.",
+    title: "You were signed out after 60 minutes without activity.",
   },
   manual: { tone: "info", title: "You've signed out." },
   expired: {

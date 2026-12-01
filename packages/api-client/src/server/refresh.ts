@@ -10,18 +10,22 @@ import { UpstreamError } from "./upstream";
  *
  * The browser only learns the new pair when the request that rotated it
  * answers, which can take up to 30 s; meanwhile its other requests still
- * carry the old sealed cookie. So each rotation's successor is kept here
- * for a minute: a request with the old token gets the same newer pair (and
+ * carry the old sealed cookie, and a reply carrying a new pair can be
+ * lost (an aborted request) so the browser keeps the old one until its next
+ * call. So each rotation's successor is kept here for five minutes: a
+ * request with the old token gets the same newer pair (and
  * its cookie is rewritten with it, see `successor`) instead of reaching
  * core with a rotated-out token.
  *
- * Accepted residual risk (product owner's ruling, 3 Nov): for that minute,
- * someone holding an old sealed cookie gets the successor and never trips
- * core's reuse detection. They already hold that cookie's access token,
- * valid for up to 15 minutes, so the extra minute adds little; a 10-second
- * window instead revoked sessions mid-consultation. Bounded by: the chain
+ * Accepted residual risk (product owner's ruling, 3 Nov; widened from one
+ * minute to five on 1 Dec with the longer idle timeouts, so a lost reply
+ * can't look like token theft while the BFFs renew on activity): for those
+ * five minutes, someone holding an old sealed cookie gets the successor and
+ * never trips core's reuse detection. They already hold that cookie's
+ * access token, valid for up to 15 minutes, so the window adds little; a
+ * 10-second window instead revoked sessions mid-consultation. Bounded by: the chain
  * is dropped at sign-out, sign-out everywhere and any refresh that ends the
- * session (`forget`); past the minute a stale token goes to core unchanged,
+ * session (`forget`); past the five minutes a stale token goes to core unchanged,
  * so its reuse check and revocation run; and a loop or an over-long chain
  * resolves to nothing, so the token goes to core too.
  *
@@ -38,8 +42,13 @@ export type Refreshed = {
   expiresAt: number;
 };
 
-/** How long a successor is kept: the longest request (30 s) and a margin. */
-const KEEP_MS = 60_000;
+/**
+ * How long a successor is kept: well past the BFFs' shortest renewal on
+ * activity (75 s, a 5-minute hospital) plus the longest request (30 s), so
+ * a lost reply's old token still resolves at the browser's next call.
+ */
+export const SUCCESSOR_KEEP_MS = 5 * 60_000;
+const KEEP_MS = SUCCESSOR_KEEP_MS;
 /**
  * How long a forgotten token stays forgotten: past any successor's life and
  * any refresh still in flight (its request times out within 30 s).
