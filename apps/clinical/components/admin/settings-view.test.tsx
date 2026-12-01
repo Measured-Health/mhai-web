@@ -35,7 +35,7 @@ describe("SettingsView", () => {
       screen.getByText(/Hospital admins always need it/),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Sign out after inactivity")).toHaveValue(
-      "15",
+      "30",
     );
     expect(
       screen.getByRole("switch", { name: 'Allow "trust this device"' }),
