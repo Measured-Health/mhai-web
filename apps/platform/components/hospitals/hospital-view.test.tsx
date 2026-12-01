@@ -358,6 +358,72 @@ describe("the hospital page", () => {
     ).toBeInTheDocument();
   });
 
+  it("activate switches a hospital in set-up on, with a code only, and forgets the code", async () => {
+    const qc = newQc();
+    let seen!: ReturnType<typeof useQueryClient>;
+    function Probe() {
+      seen = useQueryClient();
+      return null;
+    }
+    const spy = vi.spyOn(api, "activate");
+    renderWithAuth(
+      <>
+        <Probe />
+        <HospitalView id="h_eastbrook" />
+      </>,
+      { queryClient: qc },
+    );
+    await screen.findByRole("region", { name: "Details" });
+    const status = region("Status");
+    await userEvent.click(
+      within(status).getByRole("button", { name: "Activate hospital" }),
+    );
+    const d = stepUp("Activate Eastbrook Medical Centre?");
+    expect(
+      within(d).getByText(
+        "This switches the hospital on: its clinicians can start consultations. Do this once its set-up is finished.",
+      ),
+    ).toBeInTheDocument();
+    // No reason: the code is the first field.
+    expect(within(d).queryByLabelText(/Reason/)).toBeNull();
+    expect(digits(d)[0]).toHaveFocus();
+    await typeCode(d, MOCK_CODE);
+    await userEvent.click(
+      within(d).getByRole("button", { name: "Activate hospital" }),
+    );
+    expect(await within(status).findByText("Active")).toBeInTheDocument();
+    expect(spy.mock.calls[0]![1]).toEqual({ mfa_code: MOCK_CODE });
+    expect(await screen.findByText("Hospital activated")).toBeInTheDocument();
+    expect(
+      within(status).queryByRole("button", { name: "Activate hospital" }),
+    ).toBeNull();
+    expect(
+      within(status).getByRole("button", { name: "Deactivate" }),
+    ).toBeInTheDocument();
+    expect(seen).toBe(qc);
+    await waitFor(() =>
+      expect(
+        qc
+          .getMutationCache()
+          .getAll()
+          .filter((m) =>
+            JSON.stringify(m.state.variables ?? {}).includes(MOCK_CODE),
+          ),
+      ).toEqual([]),
+    );
+  });
+
+  it("no Activate hospital for an active or deactivated hospital", async () => {
+    for (const id of ["h_westfield"]) {
+      await open(id);
+      expect(
+        within(region("Status")).queryByRole("button", {
+          name: "Activate hospital",
+        }),
+      ).toBeNull();
+    }
+  });
+
   it("resend shows a toast and a new expiry", async () => {
     await open();
     const admin = region("First hospital admin");
@@ -435,6 +501,7 @@ describe("the hospital page", () => {
         "Edit",
         "Deactivate",
         "Reactivate",
+        "Activate hospital",
         "Resend",
         "Request removal",
         "Invite",

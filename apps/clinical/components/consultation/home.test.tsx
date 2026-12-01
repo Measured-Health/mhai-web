@@ -78,7 +78,18 @@ beforeEach(() => {
   createQuery.mockClear();
   lookupPatient.mockReset();
 });
-afterEach(() => vi.restoreAllMocks());
+// A question saved offline by one test must not be sent by the next: a
+// signed-in render syncs the outbox, which looked like a second POST
+// /queries for one click.
+const clearOutbox = () =>
+  new Promise<void>((r) => {
+    const req = indexedDB.deleteDatabase("mhai-outbox");
+    req.onsuccess = req.onerror = req.onblocked = () => r();
+  });
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await clearOutbox();
+});
 
 describe("Home", () => {
   it("welcomes a first visit and fills the form from an example, then submits", async () => {
@@ -230,6 +241,48 @@ describe("Home from a patient alert", () => {
     ].join("\n");
     expect(rendered).not.toMatch(/Maryam|Abdullahi|204817|Ward 3|Bed 12/);
     expect(search.toString()).toBe(`prefill=${token}`);
+  });
+
+  it("a hospital still being set up (409 hospital_not_active) keeps the form and says why, never signing out", async () => {
+    createQuery.mockRejectedValueOnce(new ApiError(409, "hospital_not_active"));
+    arrive();
+    // Signed in, as on the ward: the outbox is live too.
+    await act(async () => {
+      render(
+        <Providers auth={{ initialUser: TEST_USER }}>
+          <Page />
+        </Providers>,
+      );
+    });
+    await userEvent.click(screen.getByRole("button", { name: /Analyse/ }));
+    expect(
+      await screen.findByText(
+        "Your hospital isn't switched on for consultations yet",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Measured Health switches it on when setup is finished\. Your question wasn.t sent\./,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Couldn't send your question"),
+    ).not.toBeInTheDocument();
+    // Still here, with what was typed.
+    expect(screen.getByLabelText(/^Clinical question/)).toHaveValue(
+      values().question,
+    );
+    expect(screen.getByLabelText(/^Age/)).toHaveValue("67");
+    expect(push).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalledWith(
+      expect.stringMatching(/sign-?in|login/),
+    );
+    // One click, one question sent: this one.
+    expect(createQuery).toHaveBeenCalledTimes(1);
+    expect(
+      (createQuery.mock.calls[0] as unknown as [QueryCreateIn])[0]
+        .clinical_question,
+    ).toBe(values().question);
   });
 
   it("leaves the prefill editable", async () => {
@@ -683,6 +736,11 @@ describe("Home: find a patient by MRN (core 1.29.0)", () => {
       409,
       "conflict",
       /More than one patient has that MRN; ask your records team/,
+    ],
+    [
+      409,
+      "hospital_not_active",
+      /Your hospital isn't switched on for consultations yet\. Measured Health switches it on when setup is finished\./,
     ],
     [429, "rate_limited", /Too many lookups for now; try again later/],
     [503, "not_ready", /Couldn't look up the patient just now/],

@@ -376,6 +376,13 @@ const ROWS: Row[] = [
     { reason: "r", backup_code: "AAAA-BBBB" },
   ],
   [
+    "activate",
+    (c) => c.activate("h_north", CODE, K),
+    "POST",
+    "/api/v1/platform/hospitals/h_north/activate",
+    { mfa_code: "123456" },
+  ],
+  [
     "requestRemoval",
     (c) => c.requestRemoval("h_north", { reason: "r", ...CODE }, K),
     "POST",

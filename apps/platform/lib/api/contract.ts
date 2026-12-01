@@ -328,6 +328,12 @@ export interface PlatformClient
     body: { reason: string } & StepUp,
     opts: WriteOpts,
   ): Promise<Hospital>;
+  /**
+   * Core 1.47.0: a hospital still being set up (`setup_incomplete`) is
+   * switched on, so its clinicians can start consultations. 409 `conflict`
+   * from any other status.
+   */
+  activate(id: string, body: StepUp, opts: WriteOpts): Promise<Hospital>;
   requestRemoval(
     id: string,
     body: { reason: string } & StepUp,
