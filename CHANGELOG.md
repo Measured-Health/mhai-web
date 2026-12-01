@@ -9,8 +9,8 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - **The question you were writing survives a sign-out (owner, 1 Dec 2026;
-  needs mhai-multiagent #318, core OpenAPI 1.49.0, and `CORE_DRAFTS=true`
-  on core).** Owner request: "auto save history in case a log out happens,
+  needs mhai-multiagent #318, core OpenAPI 1.49.0; on for the live site by
+  owner decision, 1 Dec 2026, through core's `CORE_DRAFTS=true`).** Owner request: "auto save history in case a log out happens,
   so we can auto resume". Sent consultations were already kept in history;
   what was lost was the unsent consultation form (its fields and the linked
   patient) when an idle sign-out, an expired session or a refused renewal
@@ -29,7 +29,8 @@ All notable changes to this project are documented here. The format follows
   `DELETE me/draft` (the only PUT), checks the body and the reply strictly
   (502 otherwise), and doesn't count a draft save as activity, so it never
   holds a ward session open. No switch here: while core answers 404 (its
-  switch off, the default) the app sends nothing more for the session.
+  switch off, the code default on other hosts) the app sends nothing more
+  for the session.
   Security review fixes: a linked patient comes back by id only (core
   never resolves it), shown as "The patient you linked" without a name or
   MRN, and checked when the question is sent; at every sign-out the
