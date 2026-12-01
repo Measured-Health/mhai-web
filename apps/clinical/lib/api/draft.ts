@@ -1,5 +1,6 @@
 import { ApiError } from "./errors";
 import { DRAFT_OUT, type DraftIn, type DraftOut } from "./draft-schema";
+import { mockStore } from "./draft-mock-store";
 import { apiRequest } from "./request";
 
 /** A saved draft, or none. "off": drafts are switched off (core's 404). */
@@ -64,8 +65,6 @@ export function createLiveDraft({
  * sign-out and sign-in in the same tab restores the form. A reload forgets
  * them. Synthetic data only.
  */
-const mockStore = new Map<string, DraftIn>();
-
 export function createMockDraft(owner: string): DraftClient {
   return {
     async get() {
@@ -93,14 +92,6 @@ export function createMockDraft(owner: string): DraftClient {
     },
   };
 }
-
-/** Tests only. */
-export const __clearMockDrafts = () => mockStore.clear();
-/** Tests only: what the demo holds for `owner`. */
-export const __mockDraft = (owner: string) => mockStore.get(owner);
-/** Tests only: a draft the demo holds for `owner`. */
-export const __seedMockDraft = (owner: string, d: DraftIn) =>
-  void mockStore.set(owner, d);
 
 /** The live API via the BFF, or the demo's when NEXT_PUBLIC_USE_MOCK=true. */
 export function getDraftClient(owner: string): DraftClient {

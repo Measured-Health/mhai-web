@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Providers } from "@/app/providers";
 import type { QueryCreateIn } from "@/lib/api/contract";
 import { ApiError } from "@/lib/api/errors";
-import { __mockDraft, __seedMockDraft } from "@/lib/api/draft";
+import { __mockDraft, __seedMockDraft } from "@/lib/api/draft-mock-store";
 import {
   askFromAlert,
   patientFromAlert,

@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import "fake-indexeddb/auto";
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
-import { __clearMockDrafts } from "@/lib/api/draft";
+import { __clearMockDrafts } from "@/lib/api/draft-mock-store";
 
 // The demo's drafts are module state: no test sees another's.
 afterEach(() => {
