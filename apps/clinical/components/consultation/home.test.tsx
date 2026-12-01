@@ -78,7 +78,18 @@ beforeEach(() => {
   createQuery.mockClear();
   lookupPatient.mockReset();
 });
-afterEach(() => vi.restoreAllMocks());
+// A question saved offline by one test must not be sent by the next: a
+// signed-in render syncs the outbox, which looked like a second POST
+// /queries for one click.
+const clearOutbox = () =>
+  new Promise<void>((r) => {
+    const req = indexedDB.deleteDatabase("mhai-outbox");
+    req.onsuccess = req.onerror = req.onblocked = () => r();
+  });
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await clearOutbox();
+});
 
 describe("Home", () => {
   it("welcomes a first visit and fills the form from an example, then submits", async () => {
@@ -235,7 +246,14 @@ describe("Home from a patient alert", () => {
   it("a hospital still being set up (409 hospital_not_active) keeps the form and says why, never signing out", async () => {
     createQuery.mockRejectedValueOnce(new ApiError(409, "hospital_not_active"));
     arrive();
-    await mount(<Page />);
+    // Signed in, as on the ward: the outbox is live too.
+    await act(async () => {
+      render(
+        <Providers auth={{ initialUser: TEST_USER }}>
+          <Page />
+        </Providers>,
+      );
+    });
     await userEvent.click(screen.getByRole("button", { name: /Analyse/ }));
     expect(
       await screen.findByText(
@@ -259,7 +277,12 @@ describe("Home from a patient alert", () => {
     expect(replace).not.toHaveBeenCalledWith(
       expect.stringMatching(/sign-?in|login/),
     );
+    // One click, one question sent: this one.
     expect(createQuery).toHaveBeenCalledTimes(1);
+    expect(
+      (createQuery.mock.calls[0] as unknown as [QueryCreateIn])[0]
+        .clinical_question,
+    ).toBe(values().question);
   });
 
   it("leaves the prefill editable", async () => {
