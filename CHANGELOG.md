@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **Clearer wording when a result needs review and has no written answer.**
+  The result card said "The written assessment isn't available for this
+  result."; for a result that needs review it now says why: the system
+  couldn't back an answer with enough evidence, so use clinical judgement
+  and the hospital's usual process. Other results keep the old line.
 - **Longer idle timeouts (owner, 1 Dec 2026; needs mhai-multiagent's
   matching change).** Decisions: a hospital admin's "Sign out after
   inactivity" now offers 5, 10, 15, 30 minutes, 1 hour and 2 hours (core's
