@@ -12,7 +12,7 @@ All notable changes to this project are documented here. The format follows
   being set up (`setup_incomplete`) has an "Activate hospital" action in its
   page's Status section for platform admins: a step-up code, wording that
   its clinicians can then start consultations, `POST
-  /platform/hospitals/{id}/activate` (added to the proxy's shapes). Until
+/platform/hospitals/{id}/activate` (added to the proxy's shapes). Until
   now only the backend's command line could switch a hospital on.
 
 - **HL7 v2 message files in the platform app (core openapi 1.42.0).** The
