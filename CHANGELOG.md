@@ -23,7 +23,10 @@ All notable changes to this project are documented here. The format follows
   screen); polling is every 2 s while a step is reported and every 5 s while
   queued with a place (5 s at least on a slow or data-saving connection); any
   reported movement (a step, a count, a place in the queue) restarts the 120 s
-  stall clock, so a question moving up the queue is no longer called stalled;
+  stall clock, and time spent queued at a known place never counts towards it
+  (a question waiting behind others keeps polling; core's deadline sweep still
+  ends one that waits too long), so a queued question is no longer called
+  stalled;
   the polite screen-reader status changes only with the step or the queue
   place, never with each count. The mock client walks the same steps. Design:
   mhai-multiagent `docs/specs/2026-12-01-analysis-progress-design.md`.

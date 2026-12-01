@@ -169,6 +169,67 @@ describe("useQueryStatus live progress (core 1.50.0)", () => {
     expect(status.mock.calls.length - before).toBeGreaterThanOrEqual(4);
   });
 
+  it("never stalls while queued at a known place, and keeps polling every 5 s", async () => {
+    status.mockResolvedValue({
+      query_id: "q1",
+      status: "queued",
+      progress: 0,
+      current_stage: null,
+      activity: null,
+      queue_ahead: 3,
+    });
+    const { result } = renderHook(() => useQueryStatus("q1"), {
+      wrapper: wrapWith(makeClient()),
+    });
+    await waitFor(() => expect(result.current.queueAhead).toBe(3));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150_000);
+    });
+    expect(result.current.stalled).toBe(false);
+    expect(result.current.failed).toBe(false);
+    const before = status.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(status.mock.calls.length - before).toBeGreaterThanOrEqual(3);
+  });
+
+  it("still stalls when queued with no known place", async () => {
+    status.mockResolvedValue({
+      query_id: "q1",
+      status: "queued",
+      progress: 0,
+      current_stage: null,
+    });
+    const { result } = renderHook(
+      () => useQueryStatus("q1", { stallMs: 5000 }),
+      { wrapper: wrapWith(makeClient()) },
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(7000);
+    });
+    expect(result.current.stalled).toBe(true);
+  });
+
+  it("still stalls when running without progress", async () => {
+    status.mockResolvedValue({
+      query_id: "q1",
+      status: "processing",
+      progress: 0.3,
+      current_stage: "generation",
+      activity: { step: "writing", done: null, total: null },
+      queue_ahead: null,
+    });
+    const { result } = renderHook(
+      () => useQueryStatus("q1", { stallMs: 5000 }),
+      { wrapper: wrapWith(makeClient()) },
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(7000);
+    });
+    expect(result.current.stalled).toBe(true);
+  });
+
   it("counts a move up the queue as progress for the stall rule", async () => {
     let ahead = 3;
     status.mockImplementation(async () => ({

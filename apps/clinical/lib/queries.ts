@@ -111,6 +111,7 @@ export function useQueryStatus(
   // Any movement the server reports (progress, step, count, queue place)
   // restarts the stall clock.
   const moved = `${progress}|${movementKey(activity, queueAhead)}`;
+  const waitingInQueue = status === "queued" && queueAhead !== null;
   useEffect(() => {
     if (
       last.current === null ||
@@ -119,8 +120,12 @@ export function useQueryStatus(
     )
       last.current = { id, p: moved, at: Date.now() };
     const t = setInterval(() => {
-      // Offline ticks never count: keep pushing the progress time forward.
-      if (!net.online) {
+      // Offline ticks never count, nor do ticks while the server says the
+      // question is waiting in the queue at a known place (core 1.50.0): the
+      // server is answering, the question is just behind others. Keep
+      // pushing the progress time forward. Core's deadline sweep still
+      // fails a question that waits too long.
+      if (!net.online || waitingInQueue) {
         if (last.current) last.current.at = Date.now();
         return;
       }
@@ -133,7 +138,7 @@ export function useQueryStatus(
         setStalledId(id);
     }, 1000);
     return () => clearInterval(t);
-  }, [id, moved, stallMs, status, net.online]);
+  }, [id, moved, stallMs, status, net.online, waitingInQueue]);
   return {
     status,
     progress,
