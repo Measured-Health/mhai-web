@@ -12,9 +12,15 @@ import { createMockPlatform } from "@/lib/api/mock";
 import { createStepUp, MOCK_CODE } from "@/lib/api/step-up";
 import { ADA, AMARA, renderWithAuth } from "@/tests/render";
 import {
+  CLOUD_SET_NOTE,
   MASKED_NOTE,
   ModelPolicySection,
+  NO_MODEL_WARNING,
+  NoAnswerModelWarning,
   NOT_ENABLED,
+  OWN_NOT_SERVED,
+  OWN_NOT_VALIDATED_TITLE,
+  OWN_WHAT,
 } from "./model-policy-section";
 
 vi.mock("next/navigation", () => ({
@@ -85,9 +91,11 @@ describe("a hospital's AI model", () => {
     expect(await within(r).findByText("Near this month's limit")).toBeVisible();
   });
 
-  it("a hospital with no policy is on MHAI's own model, never changed", async () => {
+  it("a hospital with no policy has no answer model, never changed", async () => {
     const r = await show("h_northgate");
-    expect(await within(r).findByText("MHAI's own model")).toBeVisible();
+    expect(await within(r).findByText("No answer model")).toBeVisible();
+    expect(term(r, "Measured Health's own model")).toHaveTextContent("Off");
+    expect(term(r, "Cloud provider")).toHaveTextContent("None");
     expect(within(r).queryByText("Agreement reference")).toBeNull();
     expect(term(r, "Last changed")).toHaveTextContent("Never");
   });
@@ -100,7 +108,7 @@ describe("a hospital's AI model", () => {
     });
     const r = await show("h_lakeside");
     expect(await within(r).findByText("Google Gemini (cloud)")).toBeVisible();
-    expect(within(r).queryByText("MHAI's own model")).toBeNull();
+    expect(within(r).queryByText("No answer model")).toBeNull();
     expect(term(r, "Agreement reference")).toHaveTextContent("DPA-2026-0107");
     expect(
       within(r).getByText(new RegExp(MASKED_NOTE.slice(0, 30))),
@@ -108,7 +116,7 @@ describe("a hospital's AI model", () => {
     // The form opens on Gemini, never on off.
     await change(r);
     expect(within(r).getByLabelText("Google Gemini (cloud)")).toBeChecked();
-    expect(within(r).getByLabelText(/^MHAI's own model/)).not.toBeChecked();
+    expect(within(r).getByLabelText(/^No cloud provider/)).not.toBeChecked();
     expect(within(r).getByLabelText("Agreement reference")).toHaveValue(
       "DPA-2026-0107",
     );
@@ -123,7 +131,7 @@ describe("a hospital's AI model", () => {
     const spy = vi.spyOn(api, "setModelPolicy");
     const r = await show("h_lakeside");
     expect(await within(r).findByText("mistral (cloud)")).toBeVisible();
-    expect(within(r).queryByText("MHAI's own model")).toBeNull();
+    expect(within(r).queryByText("No answer model")).toBeNull();
     await change(r);
     expect(within(r).getByLabelText("mistral (cloud)")).toBeChecked();
     // Unchanged: nothing is sent.
@@ -210,14 +218,14 @@ describe("a hospital's AI model", () => {
     const spy = vi.spyOn(api, "setModelPolicy");
     const r = await show("h_pilot");
     await change(r);
-    await userEvent.click(within(r).getByLabelText(/^MHAI's own model/));
+    await userEvent.click(within(r).getByLabelText(/^No cloud provider/));
     expect(within(r).queryByLabelText("Agreement reference")).toBeNull();
     await saveForm(r);
     const d = await dialog();
     expect(d).toHaveTextContent("Nothing leaves our servers.");
     await typeCode(d);
     await userEvent.click(within(d).getByRole("button", { name: "Save" }));
-    await within(r).findByText("MHAI's own model");
+    await within(r).findByText("No answer model");
     expect(spy.mock.calls[0]![1]).toMatchObject({
       cloud_provider: null,
       agreement_ref: null,
@@ -286,7 +294,7 @@ describe("a hospital's AI model", () => {
     );
     const r = await show("h_pilot");
     await change(r);
-    await userEvent.click(within(r).getByLabelText(/^MHAI's own model/));
+    await userEvent.click(within(r).getByLabelText(/^No cloud provider/));
     await saveForm(r);
     const d = await dialog();
     await typeCode(d);
@@ -311,7 +319,7 @@ describe("a hospital's AI model", () => {
     );
     const r = await show("h_pilot");
     await change(r);
-    await userEvent.click(within(r).getByLabelText(/^MHAI's own model/));
+    await userEvent.click(within(r).getByLabelText(/^No cloud provider/));
     await saveForm(r);
     const d = await dialog();
     await typeCode(d);
@@ -329,7 +337,7 @@ describe("a hospital's AI model", () => {
     });
     const r = await show("h_pilot", ADA, {}, queryClient);
     await change(r);
-    await userEvent.click(within(r).getByLabelText(/^MHAI's own model/));
+    await userEvent.click(within(r).getByLabelText(/^No cloud provider/));
     await saveForm(r);
     const d = await dialog();
     await typeCode(d, "246810");
@@ -362,5 +370,186 @@ describe("a hospital's AI model", () => {
     expect(
       await within(r).findByText("Couldn't load the AI model."),
     ).toBeVisible();
+  });
+});
+
+describe("the answer model: Measured Health's own model", () => {
+  const switchOn = (r: HTMLElement) =>
+    within(r).findByRole("button", {
+      name: "Switch on Measured Health's own model",
+    });
+  const ownDialog = (on = true) =>
+    screen.findByRole("dialog", {
+      name: on
+        ? "Switch on Measured Health's own model?"
+        : "Switch off Measured Health's own model?",
+    });
+
+  it("switches Northgate on with the code: no provider, the limit unchanged, own_model true", async () => {
+    const spy = vi.spyOn(api, "setModelPolicy");
+    const r = await show("h_northgate");
+    expect(await within(r).findByText(OWN_WHAT)).toBeVisible();
+    await userEvent.click(await switchOn(r));
+    const d = await ownDialog();
+    expect(d.parentElement?.closest("form")).toBeNull();
+    expect(d).toHaveTextContent(
+      "Northgate General Hospital's clinicians will get AI answers from Measured Health's own model",
+    );
+    expect(d).toHaveTextContent(
+      "Every answer still passes the evidence checks",
+    );
+    expect(d).toHaveTextContent(OWN_NOT_VALIDATED_TITLE);
+    await typeCode(d);
+    await userEvent.click(within(d).getByRole("button", { name: "Switch on" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(spy).toHaveBeenCalledWith(
+      "h_northgate",
+      {
+        cloud_provider: null,
+        agreement_ref: null,
+        monthly_token_budget: 2_000_000,
+        own_model: true,
+        mfa_code: MOCK_CODE,
+      },
+      expect.objectContaining({ idempotencyKey: expect.any(String) }),
+    );
+    expect(
+      await within(r).findByText("Measured Health's own model", {
+        selector: "dd",
+      }),
+    ).toBeVisible();
+    expect(term(r, "Measured Health's own model")).toHaveTextContent("On");
+    // The notice: not yet clinically validated.
+    expect(within(r).getByText(OWN_NOT_VALIDATED_TITLE)).toBeVisible();
+    expect((await api.getModelPolicy("h_northgate")).own_model).toBe(true);
+  });
+
+  it("switches it off again with the code", async () => {
+    await api.setModelPolicy(
+      "h_northgate",
+      {
+        cloud_provider: null,
+        agreement_ref: null,
+        monthly_token_budget: 2_000_000,
+        own_model: true,
+        mfa_code: MOCK_CODE,
+      },
+      { idempotencyKey: "seed-own" },
+    );
+    const r = await show("h_northgate");
+    await userEvent.click(
+      await within(r).findByRole("button", {
+        name: "Switch off Measured Health's own model",
+      }),
+    );
+    const d = await ownDialog(false);
+    expect(d).toHaveTextContent("go straight to clinician review");
+    await typeCode(d);
+    await userEvent.click(
+      within(d).getByRole("button", { name: "Switch off" }),
+    );
+    expect(await within(r).findByText("No answer model")).toBeVisible();
+    expect((await api.getModelPolicy("h_northgate")).own_model).toBe(false);
+  });
+
+  it("a server that doesn't serve the own model: the dialog closes and the section says so", async () => {
+    vi.spyOn(api, "setModelPolicy").mockRejectedValueOnce(
+      new ApiError(422, "own_model_not_allowed"),
+    );
+    const r = await show("h_northgate");
+    await userEvent.click(await switchOn(r));
+    const d = await ownDialog();
+    await typeCode(d);
+    await userEvent.click(within(d).getByRole("button", { name: "Switch on" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await within(r).findByText(OWN_NOT_SERVED)).toBeVisible();
+    expect(term(r, "Measured Health's own model")).toHaveTextContent("Off");
+  });
+
+  it("with a cloud provider there is no switch, only how to get there", async () => {
+    const r = await show("h_pilot");
+    expect(await within(r).findByText(CLOUD_SET_NOTE)).toBeVisible();
+    expect(term(r, "Cloud provider")).toHaveTextContent("Anthropic");
+    expect(
+      within(r).queryByRole("button", { name: /Measured Health's own model/ }),
+    ).toBeNull();
+  });
+
+  it("an auditor and a removed hospital get no switch", async () => {
+    who = AMARA.email;
+    const r = await show("h_northgate", AMARA);
+    await within(r).findByText(OWN_WHAT);
+    expect(
+      within(r).queryByRole("button", { name: /Measured Health's own model/ }),
+    ).toBeNull();
+  });
+
+  it("the code doesn't linger in the mutation cache after the switch's answer", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const r = await show("h_northgate", ADA, {}, queryClient);
+    await userEvent.click(await switchOn(r));
+    const d = await ownDialog();
+    await typeCode(d, "135791");
+    await userEvent.click(within(d).getByRole("button", { name: "Switch on" }));
+    await within(d).findByText("That code didn't work. Try again.");
+    await waitFor(() =>
+      expect(
+        JSON.stringify(queryClient.getMutationCache().getAll()),
+      ).not.toContain("135791"),
+    );
+  });
+
+  it("the switch's toast says it is on", async () => {
+    const r = await show("h_northgate");
+    await userEvent.click(await switchOn(r));
+    const d = await ownDialog();
+    await typeCode(d);
+    await userEvent.click(within(d).getByRole("button", { name: "Switch on" }));
+    expect(
+      (await screen.findAllByText("Measured Health's own model switched on"))
+        .length,
+    ).toBeGreaterThan(0);
+  });
+});
+
+describe("the hospital page's warning when no answer model is on", () => {
+  async function warn(id: string, over: Partial<Hospital> = {}) {
+    const h = { ...(await api.getHospital(id)), ...over };
+    renderWithAuth(<NoAnswerModelWarning hospital={h} />, { user: ADA });
+  }
+
+  it("warns for a hospital with no provider and our own model off", async () => {
+    await warn("h_northgate");
+    expect(await screen.findByText(NO_MODEL_WARNING)).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "No answer model is switched on",
+    );
+  });
+
+  it("says nothing for a hospital on a cloud provider or our own model", async () => {
+    const spy = vi.spyOn(api, "getModelPolicy");
+    await warn("h_pilot");
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    await spy.mock.results[0]!.value;
+    expect(screen.queryByText(NO_MODEL_WARNING)).toBeNull();
+  });
+
+  it("says nothing for a removed hospital", async () => {
+    const spy = vi.spyOn(api, "getModelPolicy");
+    await warn("h_northgate", { status: "removed" });
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    await spy.mock.results[0]!.value;
+    expect(screen.queryByText(NO_MODEL_WARNING)).toBeNull();
+  });
+
+  it("says nothing while it can't read the policy (the section says so)", async () => {
+    const spy = vi
+      .spyOn(api, "getModelPolicy")
+      .mockRejectedValue(new ApiError(502, "bad_gateway"));
+    await warn("h_northgate");
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(screen.queryByText(NO_MODEL_WARNING)).toBeNull();
   });
 });

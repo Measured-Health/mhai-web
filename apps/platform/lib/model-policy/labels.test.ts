@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  hasNoAnswerModel,
   monthLabel,
   parseBudget,
   policyLabel,
@@ -9,14 +10,29 @@ import {
 } from "./labels";
 
 describe("the AI model's words", () => {
-  it("names the provider as cloud, and off as MHAI's own model", () => {
+  it("names the provider as cloud, our own model, or no answer model", () => {
     expect(policyLabel("anthropic")).toBe("Anthropic (cloud)");
     expect(policyLabel("openai")).toBe("OpenAI (cloud)");
     expect(policyLabel("xai")).toBe("xAI (cloud)");
     expect(policyLabel("gemini")).toBe("Google Gemini (cloud)");
-    expect(policyLabel(null)).toBe("MHAI's own model");
-    expect(policyLabel(null, true)).toBe("MHAI's own model (GPU server)");
+    expect(policyLabel(null)).toBe("No answer model");
+    expect(policyLabel(null, true)).toBe("Measured Health's own model");
     expect(policyLabel("anthropic", true)).toBe("Anthropic (cloud)");
+  });
+
+  it("no answer model only with no provider and our own model off", () => {
+    expect(hasNoAnswerModel({ provider_code: null, own_model: false })).toBe(
+      true,
+    );
+    expect(hasNoAnswerModel({ provider_code: null, own_model: true })).toBe(
+      false,
+    );
+    expect(
+      hasNoAnswerModel({ provider_code: "anthropic", own_model: false }),
+    ).toBe(false);
+    expect(
+      hasNoAnswerModel({ provider_code: "mistral", own_model: false }),
+    ).toBe(false);
   });
 
   it("a provider code it doesn't know is shown as it is, and is never off", () => {
@@ -26,7 +42,7 @@ describe("the AI model's words", () => {
   });
 
   it("an Activity target it doesn't know has no words", () => {
-    expect(targetLabel("none")).toBe("MHAI's own model");
+    expect(targetLabel("none")).toBe("no cloud provider");
     expect(targetLabel("xai")).toBe("xAI (cloud)");
     expect(targetLabel("gemini")).toBe("Google Gemini (cloud)");
     expect(targetLabel("Kemi")).toBeNull();

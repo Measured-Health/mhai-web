@@ -258,6 +258,7 @@ export function createMockPlatform({
   clearances,
   analysis,
   cloudProviders,
+  ownModelAllowed,
   emrEnabled,
   delivery = "normal",
   onCore,
@@ -293,6 +294,8 @@ export function createMockPlatform({
   analysis?: AnalysisMode;
   /** The cloud providers the deployment enables (see `ModelPolicyMockOptions`). */
   cloudProviders?: ModelPolicyMockOptions["cloudProviders"];
+  /** The server serves our own answer model (see `ModelPolicyMockOptions`). */
+  ownModelAllowed?: ModelPolicyMockOptions["ownModelAllowed"];
   /** Patient records are on for the deployment (see `EmrRuleSetMockOptions`). */
   emrEnabled?: EmrRuleSetMockOptions["emrEnabled"];
   /**
@@ -826,6 +829,17 @@ export function createMockPlatform({
         return touch(h);
       }),
 
+    // Core 1.47.0: only from set-up; the activity feed has no kind for it
+    // yet (core withholds hospital.activated), so nothing is logged.
+    activate: (id, body, opts) =>
+      write(opts, async (m) => {
+        const h = find(id).hospital;
+        if (h.status !== "setup_incomplete") fail(409, "conflict");
+        await checkCode(m, body);
+        h.status = "active";
+        return touch(h);
+      }),
+
     requestRemoval: (id, body, opts) =>
       write(opts, async (m) => {
         const r = find(id);
@@ -1216,7 +1230,7 @@ export function createMockPlatform({
     ...emrMock(core),
     ...createClearanceMock(core, { clearances }),
     ...analysisMock(core, { analysis }),
-    ...modelPolicyMock(core, { cloudProviders }),
+    ...modelPolicyMock(core, { cloudProviders, ownModelAllowed }),
     ...emrRuleSetMock(core, { emrEnabled }),
   };
 }

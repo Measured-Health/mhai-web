@@ -351,6 +351,24 @@ describe("clinical API proxy", () => {
     expect(jar.values.get(SESSION_COOKIE)).toBeUndefined();
   });
 
+  it("keeps the session on 409 hospital_not_active (core 1.47.0), passing only the code", async () => {
+    await session();
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        {
+          code: "hospital_not_active",
+          title: "Hospital not active",
+          detail: "upstream words never echoed",
+        },
+        { status: 409 },
+      ),
+    );
+    const res = await POST(post(JSON.stringify(ASK)), ctx("queries"));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ code: "hospital_not_active" });
+    expect(jar.values.get(SESSION_COOKIE)).toBeDefined();
+  });
+
   it("refreshes a token close to expiry with core's refresh token, and rotates it", async () => {
     await session(60_000);
     fetchMock

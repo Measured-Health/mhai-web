@@ -62,6 +62,6 @@ test("model policy: the hospital's policy through the BFF", async ({
     ].sort(),
   );
   expect(p.hospital_id).toBe(id);
-  // Core 1.37.0: whether the hospital uses MHAI's own model (GPU server).
+  // Core 1.35.0: whether the hospital uses Measured Health's own model.
   expect(typeof p.own_model).toBe("boolean");
 });

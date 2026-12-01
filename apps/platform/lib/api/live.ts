@@ -339,6 +339,7 @@ export function createLivePlatformClient({
     updateHospital: (x, b, o) => ok(h(x), "PATCH", b, o),
     deactivate: (x, b, o) => ok(h(x, "/deactivate"), "POST", b, o),
     reactivate: (x, b, o) => ok(h(x, "/reactivate"), "POST", b, o),
+    activate: (x, b, o) => ok(h(x, "/activate"), "POST", b, o),
     requestRemoval: (x, b, o) => ok(h(x, "/removal"), "POST", b, o),
     approveRemoval: (x, b, o) => ok(h(x, "/removal/approve"), "POST", b, o),
     cancelRemoval: (x, o) => ok(h(x, "/removal/cancel"), "POST", undefined, o),

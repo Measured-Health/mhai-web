@@ -13,7 +13,7 @@ import {
 import { getClient } from "../api/client";
 import type { FeedbackIn, QueryCreateIn } from "../api/contract";
 import { useToast } from "@mhai/ui/toast";
-import { ApiError } from "../api/errors";
+import { ApiError, isHospitalNotActive } from "../api/errors";
 import { useAuth } from "../auth/auth-context";
 import { isClinical } from "../auth/types";
 import { shouldRetry, useNetwork } from "@mhai/api-client/network";
@@ -265,10 +265,12 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
             if (stale()) return;
             const code = e instanceof ApiError ? e.status : 0;
             if (code === 401) return; // auth signs out
-            // Network, 5xx, timeout, rate limit or not allowed (yet): keep
-            // everything and try again at the next trigger.
+            // Network, 5xx, timeout, rate limit or not allowed (yet; a
+            // hospital still being set up, core 1.47.0): keep everything and
+            // try again at the next trigger.
             if (
               code === 403 ||
+              isHospitalNotActive(e) ||
               code === 408 ||
               code === 429 ||
               shouldRetry(0, e)

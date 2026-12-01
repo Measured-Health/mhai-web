@@ -170,6 +170,7 @@ const SHAPES: [Method, string][] = [
   ["PATCH", "platform/hospitals/{id}"],
   ["POST", "platform/hospitals/{id}/deactivate"],
   ["POST", "platform/hospitals/{id}/reactivate"],
+  ["POST", "platform/hospitals/{id}/activate"],
   ["POST", "platform/hospitals/{id}/removal"],
   ["POST", "platform/hospitals/{id}/removal/approve"],
   ["POST", "platform/hospitals/{id}/removal/cancel"],
@@ -639,6 +640,26 @@ describe("platform API proxy", () => {
     expect(headersOf(calls()[0]).get("Idempotency-Key")).toBe("k-policy-1");
   });
 
+  it("the AI model: own_model_not_allowed reaches the app as its code only", async () => {
+    await session();
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { code: "own_model_not_allowed", detail: "CORE_OWN_MODEL_ALLOWED" },
+        { status: 422 },
+      ),
+    );
+    const res = await call(
+      "PUT",
+      ["platform", "hospitals", "h1", "model-policy"],
+      {
+        body: '{"cloud_provider":null,"agreement_ref":null,"monthly_token_budget":5,"own_model":true,"mfa_code":"123456"}',
+        headers: { "idempotency-key": "k-policy-own" },
+      },
+    );
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({ code: "own_model_not_allowed" });
+  });
+
   it("the AI model: the write is checked strictly, and Gemini goes upstream", async () => {
     await session();
     const put = (body: string) =>
@@ -653,6 +674,15 @@ describe("platform API proxy", () => {
       '{"cloud_provider":null,"agreement_ref":null,"monthly_token_budget":5,"backup_code":"abcd-efgh"}',
     );
     expect(off.status).toBe(200);
+    // Our own model's switch (core 1.35.0), on and off, with no provider.
+    for (const own of [true, false]) {
+      const res = await put(
+        `{"cloud_provider":null,"agreement_ref":null,"monthly_token_budget":5,"own_model":${own},"mfa_code":"123456"}`,
+      );
+      expect(res.status).toBe(200);
+      const sent = JSON.parse(String(calls().at(-1)![1].body));
+      expect(sent.own_model).toBe(own);
+    }
     fetchMock.mockClear();
     for (const bad of [
       '{"cloud_provider":"mistral","agreement_ref":"DPA-2026-0107","monthly_token_budget":5,"mfa_code":"1"}',
@@ -660,6 +690,10 @@ describe("platform API proxy", () => {
       '{"cloud_provider":"gemini","agreement_ref":"DPA-2026-0107","monthly_token_budget":1.5,"mfa_code":"1"}',
       '{"cloud_provider":"gemini","agreement_ref":"DPA-2026-0107","monthly_token_budget":5,"provider_code":"gemini"}',
       '{"agreement_ref":null,"monthly_token_budget":5}',
+      // Our own model never goes with a cloud provider, and is a boolean.
+      '{"cloud_provider":"gemini","agreement_ref":"DPA-2026-0107","monthly_token_budget":5,"own_model":true,"mfa_code":"1"}',
+      '{"cloud_provider":null,"agreement_ref":null,"monthly_token_budget":5,"own_model":"true","mfa_code":"1"}',
+      '{"cloud_provider":null,"agreement_ref":null,"monthly_token_budget":5,"own_model":null,"mfa_code":"1"}',
       "not json",
     ]) {
       const res = await put(bad);
