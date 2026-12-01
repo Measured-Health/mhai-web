@@ -89,7 +89,9 @@ export function ResultCard({
         </h2>
         {!hasBody && (
           <p className="text-[14.5px] leading-[1.75] text-ink-3">
-            The written assessment isn&apos;t available for this result.
+            {review
+              ? "No written answer is shown: the system couldn't back one with enough evidence to stand behind it. Use your own clinical judgement and your hospital's usual process."
+              : "The written assessment isn't available for this result."}
           </p>
         )}
         {parsed.summary && (

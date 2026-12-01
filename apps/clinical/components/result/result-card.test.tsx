@@ -161,11 +161,12 @@ describe("ResultCard", () => {
       response_available: false,
       citations: [],
     });
+    expect(screen.getByText(/No written answer is shown/)).toBeInTheDocument();
     expect(
-      screen.getByText(
+      screen.queryByText(
         "The written assessment isn't available for this result.",
       ),
-    ).toBeInTheDocument();
+    ).toBeNull();
     expect(screen.queryByText("Recommended next steps")).toBeNull();
     expect(screen.queryByRole("list")).toBeNull();
   });
