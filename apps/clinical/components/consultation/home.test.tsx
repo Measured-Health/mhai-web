@@ -232,6 +232,36 @@ describe("Home from a patient alert", () => {
     expect(search.toString()).toBe(`prefill=${token}`);
   });
 
+  it("a hospital still being set up (409 hospital_not_active) keeps the form and says why, never signing out", async () => {
+    createQuery.mockRejectedValueOnce(new ApiError(409, "hospital_not_active"));
+    arrive();
+    await mount(<Page />);
+    await userEvent.click(screen.getByRole("button", { name: /Analyse/ }));
+    expect(
+      await screen.findByText(
+        "Your hospital isn't switched on for consultations yet",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Measured Health switches it on when setup is finished\. Your question wasn.t sent\./,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Couldn't send your question"),
+    ).not.toBeInTheDocument();
+    // Still here, with what was typed.
+    expect(screen.getByLabelText(/^Clinical question/)).toHaveValue(
+      values().question,
+    );
+    expect(screen.getByLabelText(/^Age/)).toHaveValue("67");
+    expect(push).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalledWith(
+      expect.stringMatching(/sign-?in|login/),
+    );
+    expect(createQuery).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves the prefill editable", async () => {
     arrive();
     await mount(<Page />);
@@ -683,6 +713,11 @@ describe("Home: find a patient by MRN (core 1.29.0)", () => {
       409,
       "conflict",
       /More than one patient has that MRN; ask your records team/,
+    ],
+    [
+      409,
+      "hospital_not_active",
+      /Your hospital isn't switched on for consultations yet\. Measured Health switches it on when setup is finished\./,
     ],
     [429, "rate_limited", /Too many lookups for now; try again later/],
     [503, "not_ready", /Couldn't look up the patient just now/],

@@ -8,12 +8,27 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Activate hospital (platform app; core openapi 1.46.0).** A hospital still
+  being set up (`setup_incomplete`) has an "Activate hospital" action in its
+  page's Status section for platform admins: a step-up code, wording that
+  its clinicians can then start consultations, `POST
+  /platform/hospitals/{id}/activate` (added to the proxy's shapes). Until
+  now only the backend's command line could switch a hospital on.
+
 - **HL7 v2 message files in the platform app (core openapi 1.42.0).** The
   connector-types read accepts `hl7v2_file`, so its connection form (fields
   rendered from core's reply) loads. Must be deployed before core offers the
   type (`CORE_EMR_CONNECTOR_TYPES`), because the read is strict.
 
 ### Fixed
+
+- **A clinician isn't signed out on "Analyse" in a hospital still being set
+  up (clinical app; core openapi 1.46.0).** Core answered 401 and the app
+  signed out. Core now answers 409 `hospital_not_active`: the form keeps
+  what was typed and says "Your hospital isn't switched on for
+  consultations yet. Measured Health switches it on when setup is finished.
+  Your question wasn't sent." Find patient by MRN says the same; a question
+  waiting offline stays saved and is tried again later.
 
 - **Sign out everywhere asks the server to sign out once (platform app).**
   It signed out the other sessions, then this one, and then the page's

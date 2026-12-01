@@ -132,6 +132,14 @@ export function useReactivate(id: string) {
   );
 }
 
+export function useActivate(id: string) {
+  return useHospitalWrite(
+    (body: StepUp, key) =>
+      getPlatformClient().activate(id, body, { idempotencyKey: key }),
+    { gcTime: 0 },
+  );
+}
+
 export function useInviteAdmin(id: string) {
   return useHospitalWrite((body: { name: string; email: string }, key) =>
     getPlatformClient().inviteAdmin(id, body, { idempotencyKey: key }),

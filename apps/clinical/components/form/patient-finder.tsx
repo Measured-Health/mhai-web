@@ -1,7 +1,12 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Search } from "lucide-react";
-import { ApiError } from "@/lib/api/errors";
+import {
+  ApiError,
+  HOSPITAL_NOT_ACTIVE_BODY,
+  HOSPITAL_NOT_ACTIVE_TITLE,
+  isHospitalNotActive,
+} from "@/lib/api/errors";
 import { getLookupClient } from "@/lib/api/lookup";
 import { MRN_MAX, mrnProblem } from "@/lib/api/lookup-schema";
 import type { PatientLink } from "@/lib/patient-link";
@@ -16,6 +21,7 @@ type Problem =
   | "rate_limited"
   | "unavailable"
   | "mfa"
+  | "not_active"
   | "error";
 
 /** What each refusal says: plain words, never core's own text. */
@@ -36,11 +42,14 @@ const SAYS: Record<Problem, ReactNode> = {
   unavailable:
     "Couldn't look up the patient just now. Wait a moment, then press Find again.",
   mfa: "Finding a patient by MRN needs two-step sign-in on your account.",
+  not_active: `${HOSPITAL_NOT_ACTIVE_TITLE}. ${HOSPITAL_NOT_ACTIVE_BODY}`,
   error: "Couldn't look up the patient. Check the MRN and try again.",
 };
 
 function problemOf(e: unknown): Problem {
   if (!(e instanceof ApiError)) return "error";
+  // Before the other 409 (two patients with the MRN).
+  if (isHospitalNotActive(e)) return "not_active";
   if (e.status === 404) return "not_found";
   if (e.status === 409) return "conflict";
   if (e.status === 429) return "rate_limited";

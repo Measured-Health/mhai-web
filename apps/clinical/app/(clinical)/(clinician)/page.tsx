@@ -13,7 +13,12 @@ import { Banner } from "@mhai/ui/banner";
 import { Button } from "@mhai/ui/button";
 import { useAuth } from "@/lib/auth/auth-context";
 import type { QueryCreateIn } from "@/lib/api/contract";
-import { ApiError } from "@/lib/api/errors";
+import {
+  ApiError,
+  HOSPITAL_NOT_ACTIVE_BODY,
+  HOSPITAL_NOT_ACTIVE_TITLE,
+  isHospitalNotActive,
+} from "@/lib/api/errors";
 import { emptyForm, fromQuery, type FormValues } from "@/lib/form-schema";
 import {
   clearPrefill,
@@ -173,6 +178,10 @@ function Home({
     submit.error instanceof ApiError &&
     submit.error.status === 404;
 
+  // The hospital is still being set up (core 1.46.0, 409): the session
+  // stands and the form keeps what was typed; nothing was sent.
+  const notActive = submit.isError && isHospitalNotActive(submit.error);
+
   // The refusal takes the focus, on its way out (secure-build: a refused
   // field takes the focus).
   useEffect(() => {
@@ -320,7 +329,15 @@ function Home({
                   </Banner>
                 </div>
               )}
-              {submit.isError && !unavailable && (
+              {notActive && (
+                <div className="mb-4">
+                  <Banner tone="warn" title={HOSPITAL_NOT_ACTIVE_TITLE}>
+                    {HOSPITAL_NOT_ACTIVE_BODY} Your question wasn&apos;t sent.
+                    Your answers are still here.
+                  </Banner>
+                </div>
+              )}
+              {submit.isError && !unavailable && !notActive && (
                 <div className="mb-4">
                   <Banner tone="bad" title="Couldn't send your question">
                     Your answers are still here. Check your connection and try

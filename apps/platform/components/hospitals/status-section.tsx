@@ -5,7 +5,11 @@ import { useAuth } from "@/lib/auth/auth-context";
 import { backupCodesAfterUse } from "@/lib/auth/backup-code-used";
 import { platformError } from "@/lib/errors";
 import { REASONS, reasonLabel } from "@/lib/labels";
-import { useDeactivate, useReactivate } from "@/lib/queries/hospitals";
+import {
+  useActivate,
+  useDeactivate,
+  useReactivate,
+} from "@/lib/queries/hospitals";
 import { Button } from "@mhai/ui/button";
 import { useToast } from "@mhai/ui/toast";
 import { OfflineNote, useNeedsConnection } from "../states/offline-strip";
@@ -18,6 +22,8 @@ const DEACTIVATE_EFFECT =
   "All staff are signed out at once and can't sign in. Pending invites stop working. No data is deleted.";
 const REACTIVATE_EFFECT =
   "Staff can sign in again. Old sessions are not revived.";
+export const ACTIVATE_EFFECT =
+  "This switches the hospital on: its clinicians can start consultations. Do this once its set-up is finished.";
 const REASON_CHOICES = REASONS.map((code) => ({
   code,
   label: reasonLabel(code),
@@ -29,8 +35,9 @@ export function deactivatedLine(d: NonNullable<Hospital["deactivation"]>) {
 }
 
 /**
- * The status, who deactivated it and why, and Deactivate or Reactivate for
- * platform admins: both need the person's own two-step code.
+ * The status, who deactivated it and why, and Deactivate, Reactivate or (for
+ * a hospital still being set up) Activate hospital for platform admins: each
+ * needs the person's own two-step code.
  */
 export function StatusSection({
   hospital: h,
@@ -42,23 +49,27 @@ export function StatusSection({
   /** Refetches the hospital, e.g. when it changed or went meanwhile. */
   onGone(): void;
 }) {
-  const [asking, setAsking] = useState<"deactivate" | "reactivate" | null>(
-    null,
-  );
+  const [asking, setAsking] = useState<
+    "deactivate" | "reactivate" | "activate" | null
+  >(null);
   const deactivate = useDeactivate(h.id);
   const reactivate = useReactivate(h.id);
+  const activate = useActivate(h.id);
   const toast = useToast();
   const { user, updateUser } = useAuth();
   const net = useNeedsConnection("status-offline");
   const canDeactivate =
     h.status === "active" || h.status === "setup_incomplete";
   const canReactivate = h.status === "deactivated";
+  // Core 1.46.0: until then its clinicians can sign in but not ask.
+  const canActivate = h.status === "setup_incomplete";
 
   const close = () => {
     setAsking(null);
     // Forget the call, and with it the code in its variables.
     deactivate.reset();
     reactivate.reset();
+    activate.reset();
   };
   const handlers = (title: string, body: string, backup: boolean) => ({
     onSuccess: () => {
@@ -98,6 +109,15 @@ export function StatusSection({
           backup,
         ),
       );
+    else if (asking === "activate")
+      activate.mutate(
+        code,
+        handlers(
+          "Hospital activated",
+          `${h.name}: its clinicians can start consultations.`,
+          backup,
+        ),
+      );
     else
       reactivate.mutate(
         { reason, ...code },
@@ -119,7 +139,17 @@ export function StatusSection({
           </p>
         )}
         {canAct && (canDeactivate || canReactivate) && (
-          <div className="ml-auto">
+          <div className="ml-auto flex flex-wrap gap-2">
+            {canActivate && (
+              <Button
+                size="sm"
+                variant="primary"
+                {...net.props}
+                onClick={() => setAsking("activate")}
+              >
+                Activate hospital
+              </Button>
+            )}
             {canDeactivate ? (
               <Button
                 size="sm"
@@ -159,6 +189,19 @@ export function StatusSection({
           tone="danger"
           busy={deactivate.isPending}
           error={deactivate.error}
+          onClose={close}
+          onConfirm={confirm}
+        />
+      )}
+      {canAct && (
+        <StepUpDialog
+          open={asking === "activate"}
+          title={`Activate ${h.name}?`}
+          intro={<p>{ACTIVATE_EFFECT}</p>}
+          confirmLabel="Activate hospital"
+          tone="primary"
+          busy={activate.isPending}
+          error={activate.error}
           onClose={close}
           onConfirm={confirm}
         />

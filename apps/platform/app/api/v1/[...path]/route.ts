@@ -33,6 +33,7 @@ const SHAPES: readonly (readonly [string, string])[] = [
   ["PATCH", "platform/hospitals/{id}"],
   ["POST", "platform/hospitals/{id}/deactivate"],
   ["POST", "platform/hospitals/{id}/reactivate"],
+  ["POST", "platform/hospitals/{id}/activate"],
   ["POST", "platform/hospitals/{id}/removal"],
   ["POST", "platform/hospitals/{id}/removal/approve"],
   ["POST", "platform/hospitals/{id}/removal/cancel"],
