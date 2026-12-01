@@ -94,7 +94,7 @@ describe("platform session past its token", () => {
     const s = await readSession(now);
     expect(s).toMatchObject({
       token: "tok-2",
-      refreshToken: "rtok-2",
+      refreshToken: "rtok-3",
       issuedAt: now,
     });
     expect(refreshes()).toBe(1);

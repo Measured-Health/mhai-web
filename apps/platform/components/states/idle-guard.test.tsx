@@ -270,11 +270,11 @@ describe("IdleGuard across tabs", () => {
     // Tab A opens (or someone works there): its keep-alive tells tab B.
     openTab("a");
     await flush();
-    tick(3 * MIN);
-    // 13 minutes since tab B's own start, but only 3 since tab A's.
+    tick(50 * MIN);
+    // 60 minutes since tab B's own start, but only 50 since tab A's.
     expect(warnings()).toHaveLength(0);
     expect(b.state()).toBe("signed_in:");
-    tick(10 * MIN);
+    tick(8 * MIN);
     expect(warnings()).toHaveLength(2);
   });
 
