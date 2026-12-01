@@ -9,7 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - **Switch a hospital to Measured Health's own model from the platform
-  admin app (needs mhai-multiagent OpenAPI 1.47.0 for the clear refusal).**
+  admin app (needs mhai-multiagent OpenAPI 1.48.0 for the clear refusal).**
   Until now only `core-cli hospitals model-policy set <code> --provider
 none --own-model on` could, and a hospital with no model escalated every
   question at once (found live, 1 Dec). The hospital's AI model section

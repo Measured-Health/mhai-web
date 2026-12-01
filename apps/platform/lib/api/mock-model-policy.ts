@@ -1,5 +1,5 @@
 // The demo's AI model policies (Plan 14), built on the mock core. Memory
-// only. It refuses what core refuses (openapi 1.47.0), in core's order: the
+// only. It refuses what core refuses (openapi 1.48.0), in core's order: the
 // body (422), our own model where the server doesn't serve it (422
 // own_model_not_allowed), the provider (409), the hospital (404), the rate
 // (429), then the code. Sample data only: no key or secret exists anywhere in it.

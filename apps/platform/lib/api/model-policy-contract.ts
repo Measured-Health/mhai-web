@@ -90,7 +90,7 @@ export interface ModelPolicyClient {
   getModelPolicy(hospitalId: string): Promise<ModelPolicy>;
   /**
    * Platform admins only, with step-up. 422 on a bad body, 422
-   * `own_model_not_allowed` (core 1.47.0; `validation_failed` before) when
+   * `own_model_not_allowed` (core 1.48.0; `validation_failed` before) when
    * `own_model` is true and the server doesn't serve our own model, 409
    * `conflict` when the provider isn't enabled on this deployment, 404 when
    * no such hospital, 429 `rate_limited` after 10 writes a minute.
