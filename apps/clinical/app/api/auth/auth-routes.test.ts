@@ -28,7 +28,7 @@ import {
 } from "@/lib/server/session";
 import { POST as login } from "./login/route";
 import { POST as mfa } from "./mfa/route";
-import { GET as session } from "./session/route";
+import { GET as session, POST as keepAlive } from "./session/route";
 import { POST as logout } from "./logout/route";
 import { POST as password } from "./password/route";
 import { POST as terms } from "./terms/route";
@@ -731,5 +731,85 @@ describe("assumed endpoints", () => {
     expect((await newCodes(post())).status).toBe(401);
     expect((await devices()).status).toBe(401);
     expect(upstream).not.toHaveBeenCalled();
+  });
+});
+
+describe("the idle clock (owner, 1 Dec 2026: longer idle timeouts)", () => {
+  const MIN = 60_000;
+  const T0 = Date.parse("2026-12-01T09:00:00Z");
+  const rotated = (n: number) => ({
+    access_token: `tok-${n}`,
+    refresh_token: `rtok-${n}`,
+    expires_in: 900,
+  });
+  const at = (ms: number) => vi.setSystemTime(T0 + ms);
+  const refreshes = () =>
+    upstream.mock.calls.filter(([p]) => p === "/auth/refresh").length;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    at(0);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("the session outlives its 15-minute token within the hospital's limit", async () => {
+    await signedIn({ idle_timeout_minutes: 60 });
+    at(45 * MIN);
+    upstream.mockResolvedValueOnce(rotated(2));
+    const s = await readSession();
+    expect(s).toMatchObject({ token: "tok-2", refreshToken: "rtok-2" });
+    expect(s?.user.idleMinutes).toBe(60);
+    expect(refreshes()).toBe(1);
+    // Renewing is not activity: the idle clock still counts from sign-in.
+    at(60 * MIN + 1000);
+    expect(await readSession()).toBeNull();
+    expect(refreshes()).toBe(1);
+  });
+
+  it("idle past the hospital's limit is over, without asking core", async () => {
+    await signedIn({ idle_timeout_minutes: 30 });
+    at(30 * MIN + 1000);
+    expect(await readSession()).toBeNull();
+    expect(refreshes()).toBe(0);
+    const res = await session();
+    expect(res.status).toBe(401);
+  });
+
+  it("an expired token core won't renew is no session", async () => {
+    await signedIn({ idle_timeout_minutes: 120 });
+    at(50 * MIN);
+    upstream.mockRejectedValueOnce(new UpstreamError(401, "unauthenticated"));
+    expect(await readSession()).toBeNull();
+  });
+
+  it("a keep-alive moves the idle clock and renews a token over a minute old", async () => {
+    await signedIn({ idle_timeout_minutes: 30 });
+    at(10 * MIN);
+    upstream.mockResolvedValueOnce(rotated(2));
+    expect((await keepAlive(post())).status).toBe(204);
+    expect(refreshes()).toBe(1);
+    // 25 minutes after the keep-alive (35 after sign-in): still on, with
+    // the expired token renewed.
+    at(35 * MIN);
+    upstream.mockResolvedValueOnce(rotated(3));
+    expect(await readSession()).toMatchObject({ token: "tok-3" });
+    at(40 * MIN + 1000);
+    expect(await readSession()).toBeNull();
+  });
+
+  it("a keep-alive within a minute of the token doesn't renew it", async () => {
+    await signedIn({ idle_timeout_minutes: 30 });
+    at(30_000);
+    expect((await keepAlive(post())).status).toBe(204);
+    expect(refreshes()).toBe(0);
+  });
+
+  it("a keep-alive is refused from another origin, and is 401 with no session", async () => {
+    await signedIn();
+    const res = await keepAlive(post(undefined, "http://evil.test"));
+    expect(res.status).toBe(403);
+    jar.values.clear();
+    const none = await keepAlive(post());
+    expect(none.status).toBe(401);
+    expect(await none.json()).toEqual({ code: "session_expired" });
   });
 });

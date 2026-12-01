@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Providers } from "@/app/providers";
 import { AuthProvider, useAuth } from "@/lib/auth/auth-context";
 import { createMockAuthClient } from "@/lib/auth/mock";
+import { AuthError } from "@/lib/auth/types";
 import { renderWithAuth, TEST_USER } from "@/tests/auth-wrapper";
 import type { QueryCreateIn, Readiness } from "@/lib/api/contract";
 import {
@@ -375,10 +376,10 @@ describe("SessionTimeout", () => {
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 
-  it("signs out immediately on waking after 20 minutes with no ticks", () => {
+  it("signs out immediately on waking after 40 minutes with no ticks", () => {
     vi.useFakeTimers();
     mount({});
-    wake(20 * 60_000);
+    wake(40 * 60_000);
     expect(onSignOut).toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
@@ -386,19 +387,19 @@ describe("SessionTimeout", () => {
   it("signs out again when a later idle period also expires while asleep", () => {
     vi.useFakeTimers();
     mount({});
-    wake(20 * 60_000);
+    wake(40 * 60_000);
     expect(onSignOut).toHaveBeenCalledTimes(1);
     act(() => {
       window.dispatchEvent(new Event("keydown"));
     });
-    wake(20 * 60_000);
+    wake(40 * 60_000);
     expect(onSignOut).toHaveBeenCalledTimes(2);
   });
 
-  it("on waking after 14 minutes shows the warning with the real time left", () => {
+  it("on waking after 29 minutes shows the warning with the real time left", () => {
     vi.useFakeTimers();
     mount({});
-    wake(14 * 60_000);
+    wake(29 * 60_000);
     expect(
       screen.getByRole("dialog", { name: "Still there?" }),
     ).toBeInTheDocument();
@@ -411,10 +412,10 @@ describe("SessionTimeout", () => {
   // Time jumps with no ticks and no wake event (stalled timers).
   const jump = (ms: number) => vi.setSystemTime(Date.now() + ms);
 
-  it("a keydown after 15 minutes with no ticks signs out instead of restarting", () => {
+  it("a keydown after 30 minutes with no ticks signs out instead of restarting", () => {
     vi.useFakeTimers();
     mount({});
-    jump(16 * 60_000);
+    jump(31 * 60_000);
     act(() => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
     });
@@ -425,7 +426,7 @@ describe("SessionTimeout", () => {
   it("Stay signed in after the deadline passed (stale countdown) signs out", () => {
     vi.useFakeTimers();
     mount({});
-    wake(14 * 60_000);
+    wake(29 * 60_000);
     expect(
       screen.getByRole("dialog", { name: "Still there?" }),
     ).toBeInTheDocument();
@@ -438,7 +439,7 @@ describe("SessionTimeout", () => {
   it("Esc after the deadline passed also signs out", () => {
     vi.useFakeTimers();
     mount({});
-    wake(14 * 60_000);
+    wake(29 * 60_000);
     jump(2 * 60_000);
     fireEvent(
       screen.getByRole("dialog", { name: "Still there?" }),
@@ -456,7 +457,7 @@ describe("SessionTimeout", () => {
         <p>print sheet</p>
       </Providers>,
     );
-    wake(14 * 60_000);
+    wake(29 * 60_000);
     expect(
       screen.getByRole("dialog", { name: "Still there?" }),
     ).toBeInTheDocument();
@@ -506,6 +507,111 @@ describe("SessionGuard", () => {
   });
 });
 
+describe("SessionGuard timing and keep-alive", () => {
+  const flush = () => act(async () => {});
+  const tick = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+  const MIN = 60_000;
+  function mountGuard(
+    idleMinutes: number | undefined,
+    keepAlive?: () => Promise<void>,
+  ) {
+    const client = createMockAuthClient();
+    if (keepAlive) client.keepAlive = keepAlive;
+    let auth!: ReturnType<typeof useAuth>;
+    function Grab() {
+      auth = useAuth();
+      return null;
+    }
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SessionProvider>
+          <ToastProvider>
+            <AuthProvider
+              client={client}
+              initialUser={{ ...TEST_USER, idleMinutes }}
+            >
+              <SessionGuard>
+                <Grab />
+              </SessionGuard>
+            </AuthProvider>
+          </ToastProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    return () => auth;
+  }
+  const warning = () => screen.queryByRole("dialog", { name: "Still there?" });
+
+  it("follows the hospital's idle timeout: 120 minutes warns at 118", () => {
+    vi.useFakeTimers();
+    mountGuard(120);
+    tick(118 * MIN - 1000);
+    expect(warning()).toBeNull();
+    tick(1000);
+    expect(warning()).toBeInTheDocument();
+    tick(2 * MIN);
+    expect(replace).toHaveBeenCalledWith("/sign-in");
+  });
+
+  it("a 5-minute hospital warns at 3 and signs out at 5", () => {
+    vi.useFakeTimers();
+    mountGuard(5);
+    tick(3 * MIN);
+    expect(warning()).toBeInTheDocument();
+    tick(2 * MIN);
+    expect(replace).toHaveBeenCalledWith("/sign-in");
+  });
+
+  it("an unknown or out-of-range value is the 30-minute default", () => {
+    vi.useFakeTimers();
+    mountGuard(600);
+    tick(28 * MIN - 1000);
+    expect(warning()).toBeNull();
+    tick(1000);
+    expect(warning()).toBeInTheDocument();
+  });
+
+  it("tells the server on mount and on activity at most once a minute", async () => {
+    vi.useFakeTimers();
+    const keepAlive = vi.fn(async () => {});
+    mountGuard(60, keepAlive);
+    expect(keepAlive).toHaveBeenCalledTimes(1);
+    fireEvent.pointerDown(window);
+    tick(10_000);
+    fireEvent.keyDown(window, { key: "a" });
+    expect(keepAlive).toHaveBeenCalledTimes(1);
+    tick(MIN);
+    fireEvent.pointerDown(window);
+    await flush();
+    expect(keepAlive).toHaveBeenCalledTimes(2);
+    // No activity, no calls.
+    tick(10 * MIN);
+    expect(keepAlive).toHaveBeenCalledTimes(2);
+  });
+
+  it("a keep-alive that finds the session over signs out as expired", async () => {
+    vi.useFakeTimers();
+    const keepAlive = vi.fn(async () => {
+      throw new AuthError("session_expired");
+    });
+    const auth = mountGuard(60, keepAlive);
+    await flush();
+    await flush();
+    expect(auth().status).toBe("signed_out");
+    expect(auth().signedOutReason).toBe("expired");
+  });
+
+  it("a network failure on keep-alive doesn't sign out", async () => {
+    vi.useFakeTimers();
+    const keepAlive = vi.fn(async () => {
+      throw new AuthError("unavailable");
+    });
+    const auth = mountGuard(60, keepAlive);
+    await flush();
+    expect(auth().status).toBe("signed_in");
+  });
+});
+
 describe("SessionGuard ordering", () => {
   it("never re-mounts the page while still signed in after the idle deadline", () => {
     vi.useFakeTimers();
@@ -544,7 +650,7 @@ describe("SessionGuard ordering", () => {
 
 describe("SignedOutNotice", () => {
   it.each([
-    ["idle", "Signed out for privacy", /15 minutes of inactivity/],
+    ["idle", "Signed out for privacy", /after a period of inactivity/],
     ["manual", "You've signed out", /history was cleared/],
     ["expired", "Your session ended", /Sign in again/],
   ] as const)("explains a %s sign-out", async (why, title, body) => {

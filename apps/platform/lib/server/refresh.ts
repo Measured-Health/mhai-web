@@ -22,7 +22,7 @@ export async function refreshSession(s: ServerSession): Promise<ServerSession> {
   if (!s.refreshToken) return s;
   const r = await refreshOnce(s.refreshToken);
   if (!r) return s;
-  const next = { ...s, ...r };
+  const next = { ...s, ...r, issuedAt: Date.now() };
   await writeSession(next);
   return next;
 }

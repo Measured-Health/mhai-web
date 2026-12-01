@@ -21,7 +21,7 @@ import { backendFetch, backendReady, onNats } from "@/lib/server/backend";
 import { analysisSignedOff, namedSignedOff } from "@/lib/server/features";
 import { forbidden, json, sameOrigin } from "@/lib/server/http";
 import { refreshSession, refreshWithinMs } from "@/lib/server/refresh";
-import { clearSession, readSession } from "@/lib/server/session";
+import { activeSession, clearSession, readSession } from "@/lib/server/session";
 
 const ALLOWED = new Set([
   "queries",
@@ -574,6 +574,11 @@ async function handle(req: Request, ctx: RouteContext<"/api/v1/[...path]">) {
     !(key && IDEMPOTENCY_KEY.test(key))
   )
     return json(422, { code: "invalid" });
+  // A call is activity (the idle clock), unless it is a background GET (a
+  // poll, not the person). The header is read here, never forwarded.
+  const background =
+    req.method === "GET" && req.headers.get("x-mhai-background") === "1";
+  if (!background) s = await activeSession(s);
   if (s.expiresAt - Date.now() < refreshWithinMs()) s = await refreshSession(s);
 
   let body: string | Uint8Array<ArrayBuffer> | undefined;

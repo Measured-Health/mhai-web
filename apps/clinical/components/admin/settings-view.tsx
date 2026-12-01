@@ -238,7 +238,9 @@ export function SettingsView() {
             >
               {data.limits.idle_timeout_minutes.map((m) => (
                 <option key={m} value={m}>
-                  {m} min
+                  {m >= 60 && m % 60 === 0
+                    ? `${m / 60} hour${m === 60 ? "" : "s"}`
+                    : `${m} min`}
                 </option>
               ))}
             </select>

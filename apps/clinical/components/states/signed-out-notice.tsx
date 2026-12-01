@@ -6,7 +6,7 @@ import { Button } from "@mhai/ui/button";
 const COPY: Record<SignOutReason, { title: string; body: string }> = {
   idle: {
     title: "Signed out for privacy",
-    body: "You were signed out after 15 minutes of inactivity. Unsaved work was cleared to protect patient data.",
+    body: "You were signed out after a period of inactivity. Unsaved work was cleared to protect patient data.",
   },
   manual: {
     title: "You've signed out",

@@ -351,10 +351,10 @@ sequenceDiagram
     end
     A-->>W: access token (15 min)
     W-->>U: httpOnly session cookie
-    loop while active
+    loop while active (at most once a minute), or on the next use after the token expired
         W->>A: POST /auth/refresh
     end
-    Note over U,W: 13 min idle → countdown, 15 min → sign out
+    Note over U,W: hospital's idle timeout (5 min to 2 h, 30 by default): countdown 2 min before, then sign out
 ```
 
 - **Two-step for everyone.** Each account has **one renewable backup
@@ -608,8 +608,10 @@ browser ──> platforms.measured-health.org (IP allow list)
   code; there is no skip and no "trust this device". Deactivate,
   reactivate, request or approve removal, and removing a team member also
   need the person's own code at the time.
-- **15-minute idle limit**, on the screen and on the server: a warning at
-  13 minutes, signed out at 15.
+- **60-minute idle limit**, on the screen and on the server: a warning at
+  58 minutes, signed out at 60. The session outlives core's 15-minute
+  token: activity renews it, and an expired one is renewed on the next use
+  within the limit.
 - **The proxy allows only the calls the app makes:** exact methods and
   paths, opaque ids, writes only from the app's own pages, and auditors
   never write (403). The token never reaches browser JavaScript.

@@ -152,7 +152,7 @@ describe("SettingsView", () => {
     await ready();
     await userEvent.selectOptions(
       screen.getByLabelText("Sign out after inactivity"),
-      "30",
+      "120",
     );
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
     const dialog = await screen.findByRole("dialog", {
@@ -164,7 +164,7 @@ describe("SettingsView", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(update).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Sign out after inactivity")).toHaveValue(
-      "30",
+      "120",
     );
   });
 

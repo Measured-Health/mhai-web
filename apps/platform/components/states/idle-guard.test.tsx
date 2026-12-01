@@ -66,9 +66,9 @@ function mount(client = testAuthClient()) {
 }
 
 describe("IdleGuard", () => {
-  it("IdleGuard warns at 13 minutes and signs out at 15", async () => {
+  it("IdleGuard warns at 58 minutes and signs out at 60", async () => {
     mount();
-    tick(13 * MIN - 1000);
+    tick(58 * MIN - 1000);
     expect(warning()).toBeNull();
     tick(1000);
     expect(warning()).toBeInTheDocument();
@@ -87,14 +87,14 @@ describe("IdleGuard", () => {
 
   it("Stay signed in resets the timer", async () => {
     const { keepAlive } = mount();
-    tick(13 * MIN);
+    tick(58 * MIN);
     fireEvent.click(screen.getByRole("button", { name: "Stay signed in" }));
     await flush();
     // Once on mount, once for the click.
     expect(keepAlive).toHaveBeenCalledTimes(2);
     expect(warning()).toBeNull();
-    // A fresh 13 minutes from the click: past the old 15-minute mark.
-    tick(13 * MIN - 1000);
+    // A fresh 58 minutes from the click: past the old 60-minute mark.
+    tick(58 * MIN - 1000);
     expect(warning()).toBeNull();
     expect(auth.current.status).toBe("signed_in");
     tick(1000);
@@ -152,9 +152,9 @@ describe("IdleGuard", () => {
     // Within the minute: the server isn't told.
     fireEvent.pointerDown(window);
     expect(keepAlive).toHaveBeenCalledTimes(1);
-    tick(13 * MIN);
+    tick(58 * MIN);
     expect(warning()).toBeInTheDocument();
-    // 15 minutes after the server last heard, not 15:30.
+    // 60 minutes after the server last heard, not 60:30.
     tick(MIN + 29_000);
     expect(auth.current.status).toBe("signed_in");
     tick(1000);
@@ -177,7 +177,7 @@ describe("IdleGuard", () => {
       </>,
       { client },
     );
-    tick(13 * MIN);
+    tick(58 * MIN);
     fireEvent.click(screen.getByRole("button", { name: "Stay signed in" }));
     await flush();
     await flush();
@@ -206,12 +206,12 @@ describe("IdleGuard", () => {
 
   it("after an idle sign-out the sign-in page explains why", async () => {
     mount();
-    tick(13 * MIN);
+    tick(58 * MIN);
     tick(2 * MIN);
     await flush();
     expect(
       screen.getByText(
-        "You were signed out after 15 minutes without activity.",
+        "You were signed out after 60 minutes without activity.",
       ),
     ).toBeInTheDocument();
     expect(
@@ -281,11 +281,11 @@ describe("IdleGuard across tabs", () => {
   it("a keep-alive from another tab closes this tab's warning", () => {
     const other = new BroadcastChannel(TAB_CHANNEL);
     openTab("b");
-    tick(13 * MIN);
+    tick(58 * MIN);
     expect(warnings()).toHaveLength(1);
     act(() => other.postMessage({ type: "alive", at: Date.now() }));
     expect(warnings()).toHaveLength(0);
-    tick(13 * MIN - 1000);
+    tick(58 * MIN - 1000);
     expect(warnings()).toHaveLength(0);
     tick(1000);
     expect(warnings()).toHaveLength(1);
@@ -308,7 +308,7 @@ describe("IdleGuard across tabs", () => {
     const heard: unknown[] = [];
     other.onmessage = (e) => heard.push(e.data);
     openTab("a");
-    tick(13 * MIN);
+    tick(58 * MIN);
     tick(2 * MIN);
     await flush();
     expect(heard).toContainEqual({ type: "signed-out", reason: "idle" });
@@ -336,7 +336,7 @@ describe("IdleGuard across tabs", () => {
   it("works where the browser has no BroadcastChannel", async () => {
     vi.stubGlobal("BroadcastChannel", undefined);
     const a = openTab("a");
-    tick(13 * MIN);
+    tick(58 * MIN);
     expect(warnings()).toHaveLength(1);
     tick(2 * MIN);
     await flush();

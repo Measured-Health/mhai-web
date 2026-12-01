@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Longer idle timeouts (owner, 1 Dec 2026; needs mhai-multiagent's
+  matching change).** Decisions: a hospital admin's "Sign out after
+  inactivity" now offers 5, 10, 15, 30 minutes, 1 hour and 2 hours (core's
+  limits), and a new hospital starts at 30 minutes (was 15); existing
+  hospitals keep their saved choice, and a longer one still needs the
+  admin's two-step code. Platform accounts are signed out after 60 idle
+  minutes (was 15). Core's access token still lives 15 minutes.
+  - **Clinical app:** the idle sign-out follows the hospital's choice
+    (core's `idle_timeout_minutes` at sign-in; 30 when absent or out of
+    range), with the warning 2 minutes before; it was fixed at 15. The
+    signed-out notice no longer names a number of minutes.
+  - **Both BFFs keep an idle clock and outlive the 15-minute token.** The
+    session cookie lasts the idle limit; activity (any proxied call except
+    a background GET, and a new keep-alive, `POST /api/auth/session` in the
+    clinical app, sent at most once a minute) moves the clock and renews a
+    token over a minute old, so core's idle check (at refresh) follows; an
+    expired token is renewed on the next use within the limit, and a
+    session core won't renew is over. Before, a session ended when its
+    token did, so nothing longer than 15 minutes could hold.
+
 ### Added
 
 - **HL7 v2 message files in the platform app (core openapi 1.42.0).** The

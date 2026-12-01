@@ -12,10 +12,10 @@ import { useIdle } from "@mhai/ui/hooks/use-idle";
 import { Button } from "@mhai/ui/button";
 import { Dialog } from "@mhai/ui/dialog";
 
-/** The screen warns at 13 minutes without activity... */
-export const WARN_AFTER_MS = 780_000;
-/** ...and signs out at 15, as the server does (spec §4). */
-export const SIGN_OUT_AFTER_MS = 900_000;
+/** The screen warns at 58 minutes without activity... */
+export const WARN_AFTER_MS = 3_480_000;
+/** ...and signs out at 60, as the server does (IDLE_LIMIT_MS). */
+export const SIGN_OUT_AFTER_MS = 3_600_000;
 /** Activity tells the server at most this often (ruling R9). */
 export const KEEP_ALIVE_EVERY_MS = 60_000;
 
@@ -41,7 +41,7 @@ type Timing = {
 };
 
 /**
- * The 15-minute idle sign-out, mounted once for every signed-in screen.
+ * The 60-minute idle sign-out, mounted once for every signed-in screen.
  * Activity (and "Stay signed in") keeps the server's session alive, so the
  * two idle clocks agree; a keep-alive that finds the session over signs out
  * with the reason "expired".
@@ -214,7 +214,7 @@ function IdleTimer({
       title="You'll be signed out in 2 minutes"
     >
       <p className="mb-[18px] text-[14.5px] leading-normal text-ink-2">
-        For security, the platform signs you out after 15 minutes without
+        For security, the platform signs you out after 60 minutes without
         activity.
       </p>
       <div className="flex flex-wrap justify-end gap-2">
