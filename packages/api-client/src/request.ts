@@ -14,6 +14,8 @@ export interface RequestOpts {
   headers?: Record<string, string>;
   /** A write sent while the page unloads must outlive the page. */
   keepalive?: boolean;
+  /** Cancels the call (a sign-out abandoning what the session started). */
+  signal?: AbortSignal;
 }
 
 export interface ApiRequestConfig {
@@ -30,7 +32,14 @@ export function createApiRequest({ prefix, onUnauthorized }: ApiRequestConfig) {
     fetchImpl: typeof fetch,
     path: string,
     accept: string,
-    { method = "GET", body, form, headers, keepalive = false }: RequestOpts,
+    {
+      method = "GET",
+      body,
+      form,
+      headers,
+      keepalive = false,
+      signal,
+    }: RequestOpts,
   ): Promise<Response> {
     if (body !== undefined && form !== undefined)
       throw new TypeError("A request can't have both a body and a form");
@@ -47,6 +56,7 @@ export function createApiRequest({ prefix, onUnauthorized }: ApiRequestConfig) {
         },
         body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
         ...(keepalive ? { keepalive: true } : {}),
+        ...(signal ? { signal } : {}),
       });
     } catch {
       throw new ApiError(0, "network");

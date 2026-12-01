@@ -195,14 +195,25 @@ export async function activeSession(
  * idle session is only ever used to sign itself out), then clears the
  * cookies. An expired token is renewed only to revoke it (core refuses the
  * renewal of a session that has gone idle on its side, and ends it).
+ *
+ * `forgetDraft` (a manual sign-out): the person's kept draft (core
+ * 1.49.0, `DELETE /me/draft`) is deleted first, while the session still
+ * works, so a save another tab sent before can't outlive the sign-out
+ * (security review W2). After the sign-out core refuses any save from this
+ * session, so nothing can bring it back.
  */
-export async function endSession(now = Date.now()) {
+export async function endSession(
+  now = Date.now(),
+  { forgetDraft = false }: { forgetDraft?: boolean } = {},
+) {
   const s = await rawSession().catch(() => null);
   let token = s && s.expiresAt > now ? s.token : null;
   if (!token && s?.refreshToken) {
     const r = await refresher.refreshOnce(s.refreshToken).catch(() => null);
     token = r?.token ?? null;
   }
+  if (token && forgetDraft)
+    await api("/me/draft", { method: "DELETE", token }).catch(() => {});
   if (token)
     await api("/auth/logout", { method: "POST", token }).catch(() => {});
   await clearSession();

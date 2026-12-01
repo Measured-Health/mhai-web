@@ -11,19 +11,24 @@ export type DraftRead = DraftOut["draft"] | "off";
  * person; core takes the person from the session, never from here.
  */
 export interface DraftClient {
-  get(): Promise<DraftRead>;
+  get(opts?: CallOpts): Promise<DraftRead>;
   /** `keepalive`: sent while the page unloads (pagehide). */
-  save(d: DraftIn, opts?: { keepalive?: boolean }): Promise<void>;
-  remove(opts?: { keepalive?: boolean }): Promise<void>;
+  save(d: DraftIn, opts?: CallOpts): Promise<void>;
+  remove(opts?: CallOpts): Promise<void>;
 }
+
+/** `signal` cancels the call: a sign-out abandons its session's calls. */
+export type CallOpts = { keepalive?: boolean; signal?: AbortSignal };
 
 /** Through this app's /api/v1 proxy. A reply that doesn't match is 502. */
 export function createLiveDraft({
   fetchImpl = (...a: Parameters<typeof fetch>) => fetch(...a),
 }: { fetchImpl?: typeof fetch } = {}): DraftClient {
   return {
-    async get() {
-      const { res, data } = await apiRequest(fetchImpl, "/me/draft");
+    async get(opts) {
+      const { res, data } = await apiRequest(fetchImpl, "/me/draft", {
+        signal: opts?.signal,
+      });
       if (res.status === 404) return "off";
       if (!res.ok)
         throw new ApiError(
@@ -39,6 +44,7 @@ export function createLiveDraft({
         method: "PUT",
         body: d,
         keepalive: opts?.keepalive,
+        signal: opts?.signal,
       });
       if (!res.ok)
         throw new ApiError(
@@ -50,6 +56,7 @@ export function createLiveDraft({
       const { res, data } = await apiRequest(fetchImpl, "/me/draft", {
         method: "DELETE",
         keepalive: opts?.keepalive,
+        signal: opts?.signal,
       });
       if (!res.ok && res.status !== 404)
         throw new ApiError(
@@ -73,10 +80,7 @@ export function createMockDraft(owner: string): DraftClient {
       const now = new Date();
       return {
         fields: { ...d.fields, symptoms: [...d.fields.symptoms] },
-        patient: null,
-        // The demo keeps no patient records for drafts: a linked patient
-        // comes back as no longer available.
-        patient_removed: d.patient_id !== undefined,
+        patient_id: d.patient_id ?? null,
         saved_at: now.toISOString(),
         expires_at: new Date(now.getTime() + 24 * 3600_000).toISOString(),
       };

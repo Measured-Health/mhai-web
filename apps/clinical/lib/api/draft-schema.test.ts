@@ -76,8 +76,7 @@ describe("draft schema", () => {
   it("reads core's reply strictly", () => {
     const draft = {
       fields: toDraftFields(FORM),
-      patient: null,
-      patient_removed: false,
+      patient_id: null,
       saved_at: "2026-12-01T10:00:00Z",
       expires_at: "2026-12-02T10:00:00Z",
     };
@@ -87,9 +86,17 @@ describe("draft schema", () => {
     expect(
       DRAFT_OUT.safeParse({ draft: { ...draft, user_id: "u" } }).success,
     ).toBe(false);
+    // Only an id: never a name or MRN, never a malformed id.
+    expect(
+      DRAFT_OUT.safeParse({ draft: { ...draft, patient_id: "x" } }).success,
+    ).toBe(false);
     expect(
       DRAFT_OUT.safeParse({
-        draft: { ...draft, patient: { id: "x", full_name: null, mrn: null } },
+        draft: {
+          ...draft,
+          patient_id: "6f1c2b01-5e1d-4c3b-9a7e-000000000101",
+          patient: { full_name: "Synthetic Name", mrn: "SYN-1" },
+        },
       }).success,
     ).toBe(false);
   });

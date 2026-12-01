@@ -99,9 +99,7 @@ function Home({
   const draft = useDraft();
   // The form was put back from before a sign-out: the notice, and whether
   // its patient is no longer available.
-  const [restored, setRestored] = useState<{ patientRemoved: boolean } | null>(
-    null,
-  );
+  const [restored, setRestored] = useState(false);
   const discardRef = useRef<HTMLButtonElement>(null);
 
   const restart = (v: FormValues) => {
@@ -109,7 +107,7 @@ function Home({
     setValues(v);
     setFormKey((k) => k + 1);
     setDirty(false);
-    setRestored(null);
+    setRestored(false);
     setStarted(true);
     // Sent, discarded or replaced: the alert's prefill is done with.
     setFromAlert(false);
@@ -194,7 +192,7 @@ function Home({
       setFound(false);
       setLinkedOffline(false);
       setRemoved(false);
-      setRestored({ patientRemoved: offered.patientRemoved });
+      setRestored(true);
     }
   }
   // Applied or dropped, it is offered only once.
@@ -336,12 +334,6 @@ function Home({
                     tone="info"
                     title="We kept the question you were writing when you were signed out"
                   >
-                    {restored.patientRemoved && (
-                      <p>
-                        The patient it was linked to isn&apos;t available any
-                        more, so it isn&apos;t linked now.
-                      </p>
-                    )}
                     <Button
                       ref={discardRef}
                       type="button"

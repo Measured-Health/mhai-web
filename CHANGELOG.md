@@ -30,6 +30,15 @@ All notable changes to this project are documented here. The format follows
   (502 otherwise), and doesn't count a draft save as activity, so it never
   holds a ward session open. No switch here: while core answers 404 (its
   switch off, the default) the app sends nothing more for the session.
+  Security review fixes: a linked patient comes back by id only (core
+  never resolves it), shown as "The patient you linked" without a name or
+  MRN, and checked when the question is sent; at every sign-out the
+  session's draft calls are cancelled (`AbortController`) and anything
+  still queued is dropped, so one person's late save or delete can never go
+  out under the next person's session on a shared computer; a manual
+  sign-out (`POST /api/auth/logout {"forget_draft": true}`) has the BFF
+  delete the draft upstream just before it signs the session out, so a
+  second tab's earlier save can't outlive it.
 - **Back to the page you were on after signing in again.** After an idle or
   expired sign-out, the same person's next sign-in (with nothing owed at
   first sign-in) lands on the page they were on, kept in memory only and

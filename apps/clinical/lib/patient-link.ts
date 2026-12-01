@@ -19,4 +19,9 @@ export interface PatientLink {
   name: string;
   /** As the alert or the lookup showed it; null for a patient with no MRN. */
   mrn: string | null;
+  /**
+   * Put back from a draft kept across a sign-out (core 1.49.0): only the id
+   * is known, so no name or MRN is shown (`name` is a plain label).
+   */
+  kept?: true;
 }

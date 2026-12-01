@@ -9,7 +9,13 @@ import { AuthProvider, useAuth } from "../auth/auth-context";
 import { createMockAuthClient } from "../auth/mock";
 import { emptyForm, type FormValues } from "../form-schema";
 import { SessionProvider } from "../session-store";
-import { DraftProvider, SAVE_AFTER_MS, useDraft } from "./draft-context";
+import {
+  DraftProvider,
+  KEPT_PATIENT,
+  SAVE_AFTER_MS,
+  SIGN_OUT_GRACE_MS,
+  useDraft,
+} from "./draft-context";
 import { flushDraftNow } from "./sign-out";
 
 vi.mock("next/navigation", () => ({
@@ -28,6 +34,8 @@ const PATIENT = {
 };
 
 type Call = ["get"] | ["save", DraftIn, boolean] | ["remove", boolean];
+/** The signals the client was given, in call order. */
+const signals: AbortSignal[] = [];
 
 function fakeClient(read: DraftRead = null) {
   const calls: Call[] = [];
@@ -46,10 +54,14 @@ function fakeClient(read: DraftRead = null) {
       return read;
     },
     async save(d, o) {
+      if (o?.signal) signals.push(o.signal);
       await gate;
+      // A cancelled call never reaches the server.
+      if (o?.signal?.aborted) return;
       calls.push(["save", d, Boolean(o?.keepalive)]);
     },
     async remove(o) {
+      if (o?.signal?.aborted) return;
       calls.push(["remove", Boolean(o?.keepalive)]);
     },
   };
@@ -96,18 +108,19 @@ describe("DraftProvider", () => {
   it("reads the draft once at sign-in and offers it to the form", async () => {
     const c = fakeClient({
       fields: { ...TYPED, symptoms: [] },
-      patient: { id: PATIENT.id, full_name: null, mrn: "SYN-1" },
-      patient_removed: false,
+      patient_id: PATIENT.id,
       saved_at: "2026-12-01T10:00:00Z",
       expires_at: "2026-12-02T10:00:00Z",
     });
     await mount(c);
     expect(c.calls).toEqual([["get"]]);
     expect(draft.restore?.values.question).toBe(TYPED.question);
+    // The id only: no name or MRN came from core.
     expect(draft.restore?.patient).toEqual({
       id: PATIENT.id,
-      name: "Name not recorded",
-      mrn: "SYN-1",
+      name: KEPT_PATIENT,
+      mrn: null,
+      kept: true,
     });
     let taken: unknown;
     act(() => void (taken = draft.takeRestore()));
@@ -217,5 +230,30 @@ describe("DraftProvider", () => {
     await act(async () => vi.advanceTimersByTime(SAVE_AFTER_MS * 2));
     await settle();
     expect(c.calls).toEqual([["get"]]);
+  });
+
+  it("a stalled save is cancelled at sign-out, and nothing of it goes out under the next person (W1)", async () => {
+    signals.length = 0;
+    const c = fakeClient();
+    await mount(c);
+    c.hold();
+    act(() => draft.track(TYPED, null));
+    act(() => flushDraftNow());
+    // A delete waiting behind the stalled save.
+    act(() => draft.discard());
+    await settle();
+    expect(signals).toHaveLength(1); // the save is on its way, stalled
+    let out!: Promise<void>;
+    act(() => void (out = auth.signOut("idle")));
+    await act(async () => vi.advanceTimersByTime(SIGN_OUT_GRACE_MS + 100));
+    await act(() => out);
+    expect(signals.at(-1)?.aborted).toBe(true);
+    // The next person signs in; then the stalled call is let go.
+    await act(() => auth.signIn("ada.bello@pilot-hospital.example", "pw"));
+    c.go();
+    await settle();
+    await act(async () => vi.advanceTimersByTime(SAVE_AFTER_MS * 2));
+    await settle();
+    expect(c.calls.filter((x) => x[0] !== "get")).toEqual([]);
   });
 });

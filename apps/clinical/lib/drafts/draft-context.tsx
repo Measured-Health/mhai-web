@@ -22,15 +22,17 @@ import type { FormValues } from "../form-schema";
 import type { PatientLink } from "../patient-link";
 import { registerDraftFlush, registerDraftSignOut } from "./sign-out";
 
+/** How a patient linked to a kept draft is named: core sends the id only. */
+export const KEPT_PATIENT = "The patient you linked";
+
 /** Saves this long after the form last changed. */
 export const SAVE_AFTER_MS = 5_000;
 
 /** A draft kept from before the sign-out, waiting for the form. */
 export interface Restored {
   values: FormValues;
+  /** The linked patient, by id only (`kept`): no name or MRN. */
   patient: PatientLink | null;
-  /** A patient was linked and is no longer available. */
-  patientRemoved: boolean;
 }
 
 type Ctx = {
@@ -65,8 +67,13 @@ type State = {
   chain: Promise<void>;
   /** The form last held something, so emptying it deletes the draft. */
   held: boolean;
-  /** Another person signed in: this state's waiting work is dropped. */
+  /**
+   * This session is over: nothing waiting on this state is sent, and
+   * `abort` has cancelled whatever was on its way (review W1), so nothing
+   * of one person's can go out under the next person's session.
+   */
   dropped: boolean;
+  abort: AbortController;
 };
 
 const fresh = (): State => ({
@@ -79,7 +86,18 @@ const fresh = (): State => ({
   chain: Promise.resolve(),
   held: false,
   dropped: false,
+  abort: new AbortController(),
 });
+
+/** Ends a state's session: nothing more of it is sent. */
+const drop = (st: State) => {
+  clearTimeout(st.timer);
+  st.dropped = true;
+  st.abort.abort();
+};
+
+/** How long a sign-out lets its last save or delete run (under the 3 s cap). */
+export const SIGN_OUT_GRACE_MS = 2_500;
 
 /**
  * The unsent consultation, kept server-side so it survives an idle or
@@ -125,7 +143,7 @@ export function DraftProvider({
       st.pending = null;
       return queue(async (cur) => {
         try {
-          await cur.client!.save(d, { keepalive });
+          await cur.client!.save(d, { keepalive, signal: cur.abort.signal });
         } catch {
           // Kept for the next try, unless something newer is waiting.
           if (s.current === cur && cur.pending === null) cur.pending = d;
@@ -143,7 +161,9 @@ export function DraftProvider({
       st.pending = null;
       st.held = false;
       if (!st.client) return st.chain;
-      return queue((cur) => cur.client!.remove({ keepalive }));
+      return queue((cur) =>
+        cur.client!.remove({ keepalive, signal: cur.abort.signal }),
+      );
     },
     [queue],
   );
@@ -151,15 +171,14 @@ export function DraftProvider({
   // A new person (or none): forget everything, then read their draft.
   useEffect(() => {
     if (s.current.owner === owner) return;
-    clearTimeout(s.current.timer);
-    s.current.dropped = true;
+    drop(s.current);
     s.current = fresh();
     setRestore(null);
     if (!owner) return;
     const st = s.current;
     st.owner = owner;
     st.client = given ?? getDraftClient(owner);
-    st.loaded = st.client.get().then(
+    st.loaded = st.client.get({ signal: st.abort.signal }).then(
       (d) => {
         if (s.current !== st) return;
         if (d === "off") return;
@@ -168,14 +187,9 @@ export function DraftProvider({
         st.held = true;
         setRestore({
           values: fromDraftFields(d.fields),
-          patient: d.patient
-            ? {
-                id: d.patient.id,
-                name: d.patient.full_name ?? "Name not recorded",
-                mrn: d.patient.mrn,
-              }
+          patient: d.patient_id
+            ? { id: d.patient_id, name: KEPT_PATIENT, mrn: null, kept: true }
             : null,
-          patientRemoved: d.patient_removed,
         });
       },
       () => {
@@ -207,11 +221,19 @@ export function DraftProvider({
         if (!st.owner) return;
         const done =
           why === "idle" ? flush() : why === "manual" ? remove() : null;
-        // The work queued above still runs, on the old state.
+        // The work queued above still runs, on the old state, while the
+        // session works; then the old state is dropped and anything still
+        // on its way cancelled, before the session ends.
         s.current = fresh();
         clearTimeout(st.timer);
         setRestore(null);
-        await done;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          done,
+          new Promise<void>((r) => (timer = setTimeout(r, SIGN_OUT_GRACE_MS))),
+        ]);
+        clearTimeout(timer);
+        drop(st);
       }),
     [flush, remove],
   );

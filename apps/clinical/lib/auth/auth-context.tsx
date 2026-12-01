@@ -268,7 +268,9 @@ export function AuthProvider({
           await sent;
           endApprovalSession();
         }
-        await client.signOut().catch(() => {});
+        await client
+          .signOut(why === "manual" ? { forgetDraft: true } : undefined)
+          .catch(() => {});
       })();
       signingOut.current = finish;
       await finish;

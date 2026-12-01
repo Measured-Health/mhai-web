@@ -78,14 +78,8 @@ export const DRAFT_OUT = z.strictObject({
   draft: z
     .strictObject({
       fields: DRAFT_FIELDS,
-      patient: z
-        .strictObject({
-          id: z.string().refine(isPatientId),
-          full_name: z.string().max(200).nullable(),
-          mrn: z.string().max(64).nullable(),
-        })
-        .nullable(),
-      patient_removed: z.boolean(),
+      // The saved id only: core never resolves it to a name or MRN.
+      patient_id: z.string().refine(isPatientId).nullable(),
       saved_at: TIME,
       expires_at: TIME,
     })

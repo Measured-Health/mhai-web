@@ -869,15 +869,19 @@ describe("Home after a sign-out (draft autosave, core 1.49.0)", () => {
     );
   });
 
-  it("says when the linked patient is no longer available", async () => {
+  it("keeps the linked patient by id only: no name or MRN on screen", async () => {
     __seedMockDraft(TEST_USER.username, {
       fields: FIELDS,
       patient_id: "6f1c2b01-5e1d-4c3b-9a7e-000000000101",
     });
     await signedIn();
     expect(
-      await screen.findByText(/The patient it was linked to/),
+      await screen.findByText("The patient you linked"),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Kept from before you were signed out/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^MRN/)).not.toBeInTheDocument();
   });
 
   it("sending the question deletes the draft", async () => {

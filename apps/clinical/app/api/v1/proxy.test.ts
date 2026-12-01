@@ -2688,8 +2688,7 @@ describe("the unsent consultation, kept across a sign-out (core 1.49.0)", () => 
   const DRAFT = {
     draft: {
       fields: FIELDS,
-      patient: null,
-      patient_removed: false,
+      patient_id: null,
       saved_at: "2026-12-01T10:00:00Z",
       expires_at: "2026-12-02T10:00:00Z",
     },
@@ -2735,7 +2734,16 @@ describe("the unsent consultation, kept across a sign-out (core 1.49.0)", () => 
 
   it.each([
     ["an extra key", { ...DRAFT, user: "u" }],
-    ["a bad patient", { draft: { ...DRAFT.draft, patient: { id: "x" } } }],
+    ["a bad patient id", { draft: { ...DRAFT.draft, patient_id: "x" } }],
+    [
+      "a patient's name",
+      {
+        draft: {
+          ...DRAFT.draft,
+          patient: { full_name: "Synthetic Name", mrn: "SYN-1" },
+        },
+      },
+    ],
     ["not JSON", "<html>"],
   ])("a reply with %s is 502 and never reaches the page", async (_, body) => {
     await as();

@@ -136,7 +136,8 @@ export interface AuthClient {
   ): Promise<SignInResult>;
   /** Finishes hospital sign-on with the one-time code from the return URL. */
   completeHospitalSignIn(code: string): Promise<SignInResult>;
-  signOut(): Promise<void>;
+  /** `forgetDraft`: a manual sign-out, which deletes the kept draft too. */
+  signOut(opts?: { forgetDraft?: boolean }): Promise<void>;
   acceptTerms(): Promise<void>;
   /** `current` is the temporary password during first sign-in (core needs it). */
   changePassword(current: string, next: string): Promise<void>;
