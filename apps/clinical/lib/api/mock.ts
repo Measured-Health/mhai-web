@@ -1,5 +1,6 @@
 import type { MhaiClient } from "./client";
 import type {
+  Activity,
   CorrectionConsultationOut,
   CorrectionOriginalOut,
   QueryCreateIn,
@@ -19,6 +20,16 @@ const ORDER: Stage[] = [
   "nli_verification",
   "hga_verification",
   "decision",
+];
+
+// Core 1.50.0's live activity for each mock step (none while queued).
+const MOCK_ACTIVITY: (Activity | null)[] = [
+  null,
+  { step: "finding_passages", done: null, total: null },
+  { step: "writing", done: null, total: null },
+  { step: "checking_claims", done: 2, total: 5 },
+  { step: "checking_claims", done: 5, total: 5 },
+  { step: "finishing", done: null, total: null },
 ];
 
 // Whole words only, so everyday clinical wording ("heart failure", "review
@@ -137,6 +148,8 @@ export function createMockClient({
         status: i === 0 ? "queued" : "processing",
         progress: i / ORDER.length,
         current_stage: ORDER[i],
+        activity: MOCK_ACTIVITY[i],
+        queue_ahead: i === 0 ? 0 : null,
       };
     },
     async getResult(id) {

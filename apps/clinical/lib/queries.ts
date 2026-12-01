@@ -14,6 +14,7 @@ import {
 import { useOutbox } from "./offline/outbox-context";
 import { isLocalId } from "./offline/outbox";
 import { titleFor, useSession } from "./session-store";
+import { movementKey, readActivity, readQueueAhead } from "./activity";
 
 export function useSubmitQuery() {
   const session = useSession();
@@ -58,7 +59,7 @@ export function useQueryStatus(
   const [stalledId, setStalledId] = useState<string | null>(null);
   const stalled = stalledId === id;
   // Written only inside effects (react-hooks/purity and refs rules).
-  const last = useRef<{ id: string; p: number; at: number } | null>(null);
+  const last = useRef<{ id: string; p: string; at: number } | null>(null);
   const startedAt = useRef<number | null>(null);
   const net = useNetwork();
   const q = useQuery({
@@ -76,6 +77,14 @@ export function useQueryStatus(
         !net.online
       )
         return false;
+      // Core 1.50.0: live progress. Every 2 s while the pipeline reports a
+      // step, every 5 s while queued with a known place (queues move in
+      // minutes); 5 s at least on a slow or data-saving connection.
+      const d = query.state.data;
+      const floor = net.slow || net.saveData ? 5_000 : 0;
+      if (readActivity(s, d?.activity) !== null) return Math.max(2_000, floor);
+      if (readQueueAhead(s, d?.queue_ahead) !== null)
+        return Math.max(5_000, floor);
       return pollDelay(Date.now() - (startedAt.current ?? Date.now()), net);
     },
     retry: (n, e) => shouldRetry(n, e),
@@ -95,13 +104,20 @@ export function useQueryStatus(
   const raw = q.data?.status;
   const status =
     raw === undefined || KNOWN_STATUS.has(raw) ? raw : ("failed" as const);
+  // Read through the fail-closed readers: anything off-shape is null and the
+  // screen stays as before (lib/activity.ts).
+  const activity = readActivity(raw, q.data?.activity);
+  const queueAhead = readQueueAhead(raw, q.data?.queue_ahead);
+  // Any movement the server reports (progress, step, count, queue place)
+  // restarts the stall clock.
+  const moved = `${progress}|${movementKey(activity, queueAhead)}`;
   useEffect(() => {
     if (
       last.current === null ||
       last.current.id !== id ||
-      progress !== last.current.p
+      moved !== last.current.p
     )
-      last.current = { id, p: progress, at: Date.now() };
+      last.current = { id, p: moved, at: Date.now() };
     const t = setInterval(() => {
       // Offline ticks never count: keep pushing the progress time forward.
       if (!net.online) {
@@ -117,11 +133,13 @@ export function useQueryStatus(
         setStalledId(id);
     }, 1000);
     return () => clearInterval(t);
-  }, [id, progress, stallMs, status, net.online]);
+  }, [id, moved, stallMs, status, net.online]);
   return {
     status,
     progress,
     stage: q.data?.current_stage ?? null,
+    activity,
+    queueAhead,
     stalled,
     error: q.error,
     /** The failed view: failed, stalled, or the status call gave up. */

@@ -8,6 +8,26 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Live progress while a clinician waits for an answer (needs mhai-multiagent
+  OpenAPI 1.50.0; works unchanged against older cores).** Under "Analysing
+  your question" the clinical app now says what is happening, in plain words:
+  "Your question is next." / "1 question ahead of yours." / "3 or more
+  questions ahead of yours." while queued, then "Getting your question
+  ready…", "Finding guideline passages…", "Writing the answer…", "Checking 4
+  of 9 claims against the guidelines…", "Rewriting a claim that didn't check
+  out…" (reserved: the backend doesn't send it yet) and "Finishing up…". The
+  step list follows the live step. Step names and counts only: no text of the
+  answer is shown before its checks finish, and core sends none. Decisions:
+  `activity` and `queue_ahead` are read by fail-closed readers
+  (`lib/activity.ts`: exact keys, known steps, integers in range, else today's
+  screen); polling is every 2 s while a step is reported and every 5 s while
+  queued with a place (5 s at least on a slow or data-saving connection); any
+  reported movement (a step, a count, a place in the queue) restarts the 120 s
+  stall clock, so a question moving up the queue is no longer called stalled;
+  the polite screen-reader status changes only with the step or the queue
+  place, never with each count. The mock client walks the same steps. Design:
+  mhai-multiagent `docs/specs/2026-12-01-analysis-progress-design.md`.
+
 - **Switch a hospital to Measured Health's own model from the platform
   admin app (needs mhai-multiagent OpenAPI 1.48.0 for the clear refusal).**
   Until now only `core-cli hospitals model-policy set <code> --provider

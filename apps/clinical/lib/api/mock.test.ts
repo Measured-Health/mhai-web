@@ -77,6 +77,9 @@ describe("mock client", () => {
     const mid = await c.getStatus(query_id);
     expect(mid.status).toBe("processing");
     expect(mid.current_stage).toBe("generation");
+    // Core 1.50.0's live activity: names and counts only.
+    expect(mid.activity).toEqual({ step: "writing", done: null, total: null });
+    expect(mid.queue_ahead).toBeNull();
     t = 1000;
     expect((await c.getStatus(query_id)).status).toBe("completed");
     expect((await c.getResult(query_id)).decision).toBe("PASS");

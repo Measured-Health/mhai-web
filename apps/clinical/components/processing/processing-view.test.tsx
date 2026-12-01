@@ -72,4 +72,50 @@ describe("ProcessingView", () => {
     );
     expect(screen.getByText("0.0 s")).toBeInTheDocument();
   });
+
+  it("shows today's screen when core sends no activity", () => {
+    render(<ProcessingView stage="retrieval" progress={0.2} elapsedMs={0} />);
+    expect(screen.queryByTestId("waiting-line")).not.toBeInTheDocument();
+  });
+  it("shows the queue place and announces it", () => {
+    render(
+      <ProcessingView stage={null} progress={0} elapsedMs={0} queueAhead={1} />,
+    );
+    expect(screen.getByTestId("waiting-line")).toHaveTextContent(
+      "1 question ahead of yours.",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "1 question ahead of yours",
+    );
+  });
+  it("shows the claim counts, follows the step, and announces the step only", () => {
+    const { rerender } = render(
+      <ProcessingView
+        stage="hga_verification"
+        progress={0.6}
+        elapsedMs={0}
+        activity={{ step: "checking_claims", done: 4, total: 9 }}
+      />,
+    );
+    expect(screen.getByTestId("waiting-line")).toHaveTextContent(
+      "Checking 4 of 9 claims against the guidelines…",
+    );
+    const steps = screen.getAllByRole("listitem");
+    expect(steps[3]).toHaveAttribute("aria-current", "step");
+    const heard = screen.getByRole("status").textContent;
+    expect(heard).toBe("Checking the answer against the guidelines");
+    expect(screen.getByTestId("waiting-line")).not.toHaveAttribute("aria-live");
+    rerender(
+      <ProcessingView
+        stage="hga_verification"
+        progress={0.6}
+        elapsedMs={0}
+        activity={{ step: "checking_claims", done: 5, total: 9 }}
+      />,
+    );
+    expect(screen.getByTestId("waiting-line")).toHaveTextContent(
+      "Checking 5 of 9 claims",
+    );
+    expect(screen.getByRole("status").textContent).toBe(heard);
+  });
 });

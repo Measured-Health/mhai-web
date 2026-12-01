@@ -31,12 +31,35 @@ export interface QueryCreateIn {
   patient_id?: string;
 }
 
+/**
+ * Core 1.50.0 (additive): what the pipeline is doing now, names and counts
+ * only, never text of the answer. `done` and `total` only while checking
+ * claims. `rewriting_claim` is reserved (not sent yet). Read through
+ * `readActivity` (lib/activity.ts), never directly.
+ */
+export type ActivityStep =
+  | "preparing"
+  | "finding_passages"
+  | "writing"
+  | "checking_claims"
+  | "rewriting_claim"
+  | "finishing";
+export interface Activity {
+  step: ActivityStep;
+  done: number | null;
+  total: number | null;
+}
+
 export interface QueryStatusOut {
   query_id: string;
   status: "queued" | "processing" | "completed" | "failed";
   progress: number; // 0–1
   current_stage: Stage | null;
   error_code?: string;
+  /** Core 1.50.0: while processing; absent from older cores. */
+  activity?: Activity | null;
+  /** Core 1.50.0: while queued, questions ahead, 0–3 (3 = 3 or more). */
+  queue_ahead?: number | null;
 }
 
 export interface Citation {

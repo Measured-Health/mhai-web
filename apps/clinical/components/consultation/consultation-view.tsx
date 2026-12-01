@@ -2,7 +2,7 @@
 import { notFound, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PanelRight } from "lucide-react";
-import type { Stage } from "@/lib/api/contract";
+import type { Activity, Stage } from "@/lib/api/contract";
 import { HighlightProvider } from "@/lib/highlight";
 import { useNow } from "@mhai/ui/hooks/use-now";
 import { useShortcuts } from "@/lib/hooks/use-shortcuts";
@@ -29,10 +29,14 @@ function Analysing({
   stage,
   progress,
   startedAt,
+  activity,
+  queueAhead,
 }: {
   stage: Stage | null;
   progress: number;
   startedAt: number;
+  activity: Activity | null;
+  queueAhead: number | null;
 }) {
   const now = useNow(200);
   return (
@@ -40,6 +44,8 @@ function Analysing({
       stage={stage}
       progress={progress}
       elapsedMs={now - startedAt}
+      activity={activity}
+      queueAhead={queueAhead}
     />
   );
 }
@@ -200,6 +206,8 @@ export function ConsultationView({ id }: { id: string }) {
               stage={st.stage}
               progress={st.progress}
               startedAt={item.createdAt}
+              activity={st.activity}
+              queueAhead={st.queueAhead}
             />
           )}
         </div>
