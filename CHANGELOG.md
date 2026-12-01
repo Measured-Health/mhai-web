@@ -6,6 +6,40 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Switch a hospital to Measured Health's own model from the platform
+  admin app (needs mhai-multiagent OpenAPI 1.48.0 for the clear refusal).**
+  Until now only `core-cli hospitals model-policy set <code> --provider
+none --own-model on` could, and a hospital with no model escalated every
+  question at once (found live, 1 Dec). The hospital's AI model section
+  gains **Answer model**: whether Measured Health's own model is on, whether
+  a cloud provider is set, and for platform admins a "Switch on/off Measured
+  Health's own model" button with the two-step code. It sends the policy
+  with no cloud provider, the limit unchanged and `own_model`. The words say
+  that turning it on lets the hospital's clinicians get AI answers from the
+  team's model, that every answer still passes the evidence checks, and (a
+  notice while it is on) that the model is not yet clinically validated. A
+  server that doesn't serve the own model (core's 422
+  `own_model_not_allowed`) closes the dialog and says so; nothing changes.
+  The hospital page now warns when the hospital has no answer model at all:
+  "Questions from this hospital are sent straight to clinician review: no
+  answer model is switched on." Decisions: with a cloud provider set there
+  is no switch (core allows one route per hospital), only how to get there,
+  so an agreement is never dropped by a side button; the warning is shown
+  to auditors too, and not for a removed hospital or while the policy can't
+  be read. The BFF's strict body check takes `own_model` (a boolean, never
+  true with a provider). The demo serves the own model; the mock refuses it
+  as core does when told the server doesn't.
+
+### Changed
+
+- **The AI model's words no longer call "no cloud provider" MHAI's own
+  model.** With no provider and the own model off, nothing answers: the
+  section says "No answer model", the form's choice is "No cloud provider",
+  and Activity reads "set the AI model to no cloud provider". On, it says
+  "Measured Health's own model".
+
 ### Changed
 
 - **Clearer wording when a result needs review and has no written answer.**

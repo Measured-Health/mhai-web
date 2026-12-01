@@ -19,8 +19,10 @@ import {
 import { isPlatformAdmin, useAuth } from "@/lib/auth/auth-context";
 import { platformError } from "@/lib/errors";
 import {
-  LOCAL_LABEL,
+  hasNoAnswerModel,
   monthLabel,
+  NO_CLOUD_LABEL,
+  OWN_LABEL,
   parseBudget,
   policyLabel,
   providerName,
@@ -50,6 +52,20 @@ export const SAMPLE_ONLY =
   "Sample data only until the privacy, legal and clinical sign-offs are given.";
 export const LIMIT_REACHED =
   "When the limit is used up, new questions get no cloud draft and go to clinician review until next month.";
+/** The hospital page's warning when nothing answers (hasNoAnswerModel). */
+export const NO_MODEL_TITLE = "No answer model is switched on";
+export const NO_MODEL_WARNING =
+  "Questions from this hospital are sent straight to clinician review: no answer model is switched on.";
+export const OWN_WHAT =
+  "Turning it on lets this hospital's clinicians get AI answers from Measured Health's own model. Every answer still passes the evidence checks; anything that doesn't goes to clinician review.";
+export const OWN_NOT_VALIDATED_TITLE =
+  "Measured Health's own model is not yet clinically validated";
+export const OWN_NOT_VALIDATED =
+  "Its answers are checked against the evidence before a clinician sees them, but the model itself has not yet passed clinical validation.";
+export const OWN_NOT_SERVED =
+  "This server doesn't serve Measured Health's own model yet, so nothing was changed. Ask the technical team to set it up.";
+export const CLOUD_SET_NOTE =
+  "A cloud provider answers for this hospital. To use Measured Health's own model instead, choose Change and No cloud provider first.";
 
 /** A provider code, or `OFF`, which no code can be (`PROVIDER_CODE`). */
 type Choice = string;
@@ -63,11 +79,13 @@ type Draft = {
 };
 
 /**
- * Who drafts a hospital's answers (Plan 14): MHAI's own model, or a cloud
- * provider the hospital opted in to, with its agreement reference, monthly
+ * Who drafts a hospital's answers (Plan 14): Measured Health's own model, a
+ * cloud provider the hospital opted in to (with its agreement reference),
+ * or nothing, when every question goes to clinician review; the monthly
  * token limit and this month's use. Platform admins change it with their
- * two-step code; auditors see it. Core decides; the checks here are a
- * convenience.
+ * two-step code: the provider and limit in the form, our own model with
+ * its own switch ("Answer model"). Auditors see it. Core decides; the
+ * checks here are a convenience.
  */
 export function ModelPolicySection({ hospital }: { hospital: Hospital }) {
   const { user } = useAuth();
@@ -97,7 +115,17 @@ export function ModelPolicySection({ hospital }: { hospital: Hospital }) {
         }}
       />
     ) : (
-      <ReadView policy={p} />
+      <ReadView
+        policy={p}
+        control={
+          <OwnModelSwitch
+            hospital={hospital}
+            policy={p}
+            canEdit={canEdit}
+            onGone={() => setGone(true)}
+          />
+        }
+      />
     );
   else if (q.isError)
     body = <CouldntLoad what="the AI model" onRetry={() => void q.refetch()} />;
@@ -119,6 +147,24 @@ export function ModelPolicySection({ hospital }: { hospital: Hospital }) {
   );
 }
 
+/**
+ * The hospital page's warning when no answer model is switched on (no cloud
+ * provider, our own model off): every question goes straight to clinician
+ * review. Shown to platform admins and auditors alike; nothing while the
+ * policy loads or if it can't be read (the section says so), and nothing for
+ * a removed hospital.
+ */
+export function NoAnswerModelWarning({ hospital }: { hospital: Hospital }) {
+  const q = useModelPolicy(hospital.id);
+  if (hospital.status === "removed" || !q.data || !hasNoAnswerModel(q.data))
+    return null;
+  return (
+    <Banner tone="warn" title={NO_MODEL_TITLE}>
+      <p>{NO_MODEL_WARNING}</p>
+    </Banner>
+  );
+}
+
 function Row({ term, children }: { term: string; children: ReactNode }) {
   return (
     <>
@@ -128,7 +174,13 @@ function Row({ term, children }: { term: string; children: ReactNode }) {
   );
 }
 
-function ReadView({ policy: p }: { policy: ModelPolicy }) {
+function ReadView({
+  policy: p,
+  control,
+}: {
+  policy: ModelPolicy;
+  control: ReactNode;
+}) {
   const { used, reserved, month } = p.usage;
   const budget = p.monthly_token_budget;
   const share = Math.min(1, used / budget);
@@ -140,6 +192,10 @@ function ReadView({ policy: p }: { policy: ModelPolicy }) {
             (core 1.16.0), which is on, not off. */}
         <Row term="Drafts answers">
           {policyLabel(p.provider_code, p.own_model)}
+        </Row>
+        <Row term={OWN_LABEL}>{p.own_model ? "On" : "Off"}</Row>
+        <Row term="Cloud provider">
+          {p.provider_code === null ? "None" : providerName(p.provider_code)}
         </Row>
         {p.provider_code !== null && (
           <Row term="Agreement reference">
@@ -166,6 +222,7 @@ function ReadView({ policy: p }: { policy: ModelPolicy }) {
           {p.updated_at ? dateLabel(p.updated_at) : "Never"}
         </Row>
       </dl>
+      {control}
       {share >= BUDGET_WARN && (
         <Banner
           tone="warn"
@@ -183,6 +240,142 @@ function ReadView({ policy: p }: { policy: ModelPolicy }) {
           {MASKED_NOTE} {SAMPLE_ONLY}
         </p>
       )}
+    </div>
+  );
+}
+
+/**
+ * "Answer model": Measured Health's own model, on or off, for platform
+ * admins with their two-step code. Only with no cloud provider (core: one
+ * route per hospital); with one, it says how to get there. The provider
+ * and limit are sent unchanged. A server that doesn't serve our own model
+ * refuses (422 own_model_not_allowed), and the section says so.
+ */
+function OwnModelSwitch({
+  hospital,
+  policy,
+  canEdit,
+  onGone,
+}: {
+  hospital: Hospital;
+  policy: ModelPolicy;
+  canEdit: boolean;
+  onGone(): void;
+}) {
+  const id = useId();
+  const toast = useToast();
+  const net = useNeedsConnection(`${id}-offline`);
+  const save = useStepUpCall(useSetModelPolicy(hospital.id));
+  const [asking, setAsking] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const on = policy.own_model;
+  const cloud = policy.provider_code !== null;
+
+  const close = () => {
+    setAsking(false);
+    save.clear();
+  };
+  const confirm = (input: StepUpInput) => {
+    save.run(
+      {
+        cloud_provider: null,
+        agreement_ref: null,
+        monthly_token_budget: policy.monthly_token_budget,
+        own_model: !on,
+        ...codeOf(input),
+      },
+      {
+        onSuccess: () => {
+          close();
+          toast.show({
+            title: on
+              ? "Measured Health's own model switched off"
+              : "Measured Health's own model switched on",
+            tone: "ok",
+            live: "polite",
+          });
+        },
+        onError: (err) => {
+          if (!(err instanceof ApiError)) return false;
+          if (err.code === "own_model_not_allowed") {
+            close();
+            setFailure(OWN_NOT_SERVED);
+            return true;
+          }
+          if (err.code === "not_found") {
+            close();
+            onGone();
+            return true;
+          }
+          if (err.code === "validation_failed" && err.status === 422) {
+            close();
+            setFailure("Check the details and try again. Nothing was saved.");
+            return true;
+          }
+          return false;
+        },
+      },
+    );
+  };
+
+  return (
+    <div className="flex flex-col gap-3 border-t border-line pt-3">
+      <h3 className="text-[13.5px] font-semibold">Answer model</h3>
+      {on && (
+        <Banner tone="info" title={OWN_NOT_VALIDATED_TITLE}>
+          <p>{OWN_NOT_VALIDATED}</p>
+        </Banner>
+      )}
+      {failure && <Banner tone="bad" title={failure} />}
+      <p className="text-[13px] text-ink-2">{OWN_WHAT}</p>
+      {cloud ? (
+        <p className="text-[13px] text-ink-2">{CLOUD_SET_NOTE}</p>
+      ) : (
+        canEdit && (
+          <div className="flex flex-col items-start gap-1">
+            <Button
+              size="sm"
+              variant={on ? "ghost" : "primary"}
+              {...net.props}
+              disabled={net.offline}
+              onClick={() => {
+                if (net.offline) return;
+                setFailure(null);
+                setAsking(true);
+              }}
+            >
+              {on
+                ? "Switch off Measured Health's own model"
+                : "Switch on Measured Health's own model"}
+            </Button>
+            <OfflineNote id={`${id}-offline`} />
+          </div>
+        )
+      )}
+      <StepUpDialog
+        open={asking}
+        title={
+          on
+            ? "Switch off Measured Health's own model?"
+            : "Switch on Measured Health's own model?"
+        }
+        intro={
+          on ? (
+            <p>{`Answers for ${hospital.name} will no longer come from Measured Health's own model. With no cloud provider, its questions go straight to clinician review. It applies from the next question.`}</p>
+          ) : (
+            <>
+              <p>{`${hospital.name}'s clinicians will get AI answers from Measured Health's own model, from the next question. Every answer still passes the evidence checks; anything that doesn't goes to clinician review.`}</p>
+              <p className="mt-2">{`${OWN_NOT_VALIDATED_TITLE}.`}</p>
+            </>
+          )
+        }
+        confirmLabel={on ? "Switch off" : "Switch on"}
+        tone={on ? "danger" : "primary"}
+        busy={save.busy}
+        error={save.error}
+        onClose={close}
+        onConfirm={confirm}
+      />
     </div>
   );
 }
@@ -325,14 +518,16 @@ function EditForm({
   const codes: string[] = [...CLOUD_PROVIDERS];
   if (own !== null && !codes.includes(own)) codes.push(own);
   const options: { value: Choice; label: string }[] = [
-    { value: OFF, label: `${LOCAL_LABEL} (nothing leaves our servers)` },
+    { value: OFF, label: `${NO_CLOUD_LABEL} (nothing leaves our servers)` },
     ...codes.map((c) => ({ value: c, label: policyLabel(c) })),
   ];
 
   const summary = asking
     ? asking.cloud_provider
-      ? `Answers for ${hospital.name} will be drafted by ${providerName(asking.cloud_provider)}, a cloud provider, under ${asking.agreement_ref}, up to ${tokens(asking.monthly_token_budget)} tokens a month.`
-      : `Answers for ${hospital.name} will be drafted by ${LOCAL_LABEL}. Nothing leaves our servers. It applies from the next question.`
+      ? `Answers for ${hospital.name} will be drafted by ${providerName(asking.cloud_provider)}, a cloud provider, under ${asking.agreement_ref}, up to ${tokens(asking.monthly_token_budget)} tokens a month.${policy.own_model ? ` This switches off ${OWN_LABEL}.` : ""}`
+      : policy.own_model
+        ? `Answers for ${hospital.name} will be drafted by ${OWN_LABEL}. Nothing leaves our servers. It applies from the next question.`
+        : `${hospital.name} will have no cloud provider. Nothing leaves our servers. ${NO_MODEL_WARNING}`
     : "";
 
   // The step-up dialog has a form of its own, so it sits beside this one,

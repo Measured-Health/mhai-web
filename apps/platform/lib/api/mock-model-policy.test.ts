@@ -10,7 +10,9 @@ let n = 0;
 const KEY = () => ({ idempotencyKey: `policy-${++n}` });
 const CODE = { mfa_code: MOCK_CODE };
 
-function setup(over: { cloudProviders?: CloudProvider[] } = {}) {
+function setup(
+  over: { cloudProviders?: CloudProvider[]; ownModelAllowed?: boolean } = {},
+) {
   let t = START;
   let me: string | null = TEAM_EMAILS.ada;
   const m = createMockPlatform({
@@ -19,6 +21,7 @@ function setup(over: { cloudProviders?: CloudProvider[] } = {}) {
     delayMs: 0,
     stepUp: createStepUp(() => t),
     cloudProviders: over.cloudProviders,
+    ownModelAllowed: over.ownModelAllowed,
   });
   return {
     m,
@@ -276,5 +279,50 @@ describe("mock AI model policy", () => {
       "updated_at",
       "usage",
     ]);
+  });
+
+  it("our own model: on and off with no provider, kept when left out, cleared by a provider", async () => {
+    const { m } = setup();
+    const own = (on?: boolean) =>
+      m.setModelPolicy(
+        "h_northgate",
+        on === undefined ? OFF : { ...OFF, own_model: on },
+        KEY(),
+      );
+    expect((await own(true)).own_model).toBe(true);
+    expect((await own()).own_model).toBe(true);
+    expect((await own(false)).own_model).toBe(false);
+    await own(true);
+    expect((await m.setModelPolicy("h_northgate", ON, KEY())).own_model).toBe(
+      false,
+    );
+  });
+
+  it("our own model with a provider is 422, as core", async () => {
+    const { m } = setup();
+    expect(
+      await failure(
+        m.setModelPolicy("h_northgate", { ...ON, own_model: true }, KEY()),
+      ),
+    ).toEqual([422, "validation_failed"]);
+  });
+
+  it("where the server doesn't serve our own model, on is 422 own_model_not_allowed and off still works", async () => {
+    const { m } = setup({ ownModelAllowed: false });
+    expect(
+      await failure(
+        m.setModelPolicy("h_northgate", { ...OFF, own_model: true }, KEY()),
+      ),
+    ).toEqual([422, "own_model_not_allowed"]);
+    expect((await m.getModelPolicy("h_northgate")).own_model).toBe(false);
+    expect(
+      (
+        await m.setModelPolicy(
+          "h_northgate",
+          { ...OFF, own_model: false },
+          KEY(),
+        )
+      ).own_model,
+    ).toBe(false);
   });
 });

@@ -258,6 +258,7 @@ export function createMockPlatform({
   clearances,
   analysis,
   cloudProviders,
+  ownModelAllowed,
   emrEnabled,
   delivery = "normal",
   onCore,
@@ -293,6 +294,8 @@ export function createMockPlatform({
   analysis?: AnalysisMode;
   /** The cloud providers the deployment enables (see `ModelPolicyMockOptions`). */
   cloudProviders?: ModelPolicyMockOptions["cloudProviders"];
+  /** The server serves our own answer model (see `ModelPolicyMockOptions`). */
+  ownModelAllowed?: ModelPolicyMockOptions["ownModelAllowed"];
   /** Patient records are on for the deployment (see `EmrRuleSetMockOptions`). */
   emrEnabled?: EmrRuleSetMockOptions["emrEnabled"];
   /**
@@ -1227,7 +1230,7 @@ export function createMockPlatform({
     ...emrMock(core),
     ...createClearanceMock(core, { clearances }),
     ...analysisMock(core, { analysis }),
-    ...modelPolicyMock(core, { cloudProviders }),
+    ...modelPolicyMock(core, { cloudProviders, ownModelAllowed }),
     ...emrRuleSetMock(core, { emrEnabled }),
   };
 }
