@@ -103,6 +103,160 @@ describe("useQueryStatus", () => {
   });
 });
 
+describe("useQueryStatus live progress (core 1.50.0)", () => {
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => {
+    vi.useRealTimers();
+    status.mockReset();
+    vi.restoreAllMocks();
+  });
+
+  it("reads activity and the queue place through the readers", async () => {
+    status.mockResolvedValue({
+      query_id: "q1",
+      status: "processing",
+      progress: 0.6,
+      current_stage: "hga_verification",
+      activity: { step: "checking_claims", done: 4, total: 9 },
+      queue_ahead: null,
+    });
+    const { result } = renderHook(() => useQueryStatus("q1"), {
+      wrapper: wrapWith(makeClient()),
+    });
+    await waitFor(() =>
+      expect(result.current.activity).toEqual({
+        step: "checking_claims",
+        done: 4,
+        total: 9,
+      }),
+    );
+    expect(result.current.queueAhead).toBeNull();
+  });
+
+  it("drops an off-shape activity (fail closed)", async () => {
+    status.mockResolvedValue({
+      query_id: "q1",
+      status: "processing",
+      progress: 0.6,
+      current_stage: "generation",
+      activity: { step: "Synthetic draft sentence.", done: null, total: null },
+    });
+    const { result } = renderHook(() => useQueryStatus("q1"), {
+      wrapper: wrapWith(makeClient()),
+    });
+    await waitFor(() => expect(result.current.status).toBe("processing"));
+    expect(result.current.activity).toBeNull();
+  });
+
+  it("polls every 2 s while running with activity, even after 2 minutes", async () => {
+    status.mockResolvedValue({
+      query_id: "q1",
+      status: "processing",
+      progress: 0.3,
+      current_stage: "generation",
+      activity: { step: "writing", done: null, total: null },
+    });
+    renderHook(() => useQueryStatus("q1", { stallMs: 600_000 }), {
+      wrapper: wrapWith(makeClient()),
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(130_000);
+    });
+    const before = status.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(status.mock.calls.length - before).toBeGreaterThanOrEqual(4);
+  });
+
+  it("never stalls while queued at a known place, and keeps polling every 5 s", async () => {
+    status.mockResolvedValue({
+      query_id: "q1",
+      status: "queued",
+      progress: 0,
+      current_stage: null,
+      activity: null,
+      queue_ahead: 3,
+    });
+    const { result } = renderHook(() => useQueryStatus("q1"), {
+      wrapper: wrapWith(makeClient()),
+    });
+    await waitFor(() => expect(result.current.queueAhead).toBe(3));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150_000);
+    });
+    expect(result.current.stalled).toBe(false);
+    expect(result.current.failed).toBe(false);
+    const before = status.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(status.mock.calls.length - before).toBeGreaterThanOrEqual(3);
+  });
+
+  it("still stalls when queued with no known place", async () => {
+    status.mockResolvedValue({
+      query_id: "q1",
+      status: "queued",
+      progress: 0,
+      current_stage: null,
+    });
+    const { result } = renderHook(
+      () => useQueryStatus("q1", { stallMs: 5000 }),
+      { wrapper: wrapWith(makeClient()) },
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(7000);
+    });
+    expect(result.current.stalled).toBe(true);
+  });
+
+  it("still stalls when running without progress", async () => {
+    status.mockResolvedValue({
+      query_id: "q1",
+      status: "processing",
+      progress: 0.3,
+      current_stage: "generation",
+      activity: { step: "writing", done: null, total: null },
+      queue_ahead: null,
+    });
+    const { result } = renderHook(
+      () => useQueryStatus("q1", { stallMs: 5000 }),
+      { wrapper: wrapWith(makeClient()) },
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(7000);
+    });
+    expect(result.current.stalled).toBe(true);
+  });
+
+  it("counts a move up the queue as progress for the stall rule", async () => {
+    let ahead = 3;
+    status.mockImplementation(async () => ({
+      query_id: "q1",
+      status: "queued",
+      progress: 0,
+      current_stage: null,
+      activity: null,
+      queue_ahead: ahead,
+    }));
+    const { result } = renderHook(
+      () => useQueryStatus("q1", { stallMs: 12_000 }),
+      { wrapper: wrapWith(makeClient()) },
+    );
+    await waitFor(() => expect(result.current.queueAhead).toBe(3));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    ahead = 2;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    expect(result.current.queueAhead).toBe(2);
+    expect(result.current.stalled).toBe(false);
+  });
+});
+
 describe("useQueryStatus stall reset and id change", () => {
   beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
   afterEach(() => {
