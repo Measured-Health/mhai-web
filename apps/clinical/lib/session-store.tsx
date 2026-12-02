@@ -27,6 +27,18 @@ export interface SessionItem {
   agreedAt?: number;
   /** Feedback already sent for this result; survives navigating away and back. */
   feedback?: "agree" | "correct" | "reviewed";
+  /**
+   * Feedback sent on later turns of this consultation (interactive
+   * consultations), by the turn's query id. Memory only, like the rest.
+   */
+  turnFeedback?: Record<string, "agree" | "correct" | "reviewed">;
+  /**
+   * The highest turn number this session knows the consultation has (from
+   * its thread, a sent turn's `turn_no`, or a turn's own status). A thread
+   * read later with fewer turns is missing some: never shown or printed as
+   * if whole. Memory only, like the rest.
+   */
+  lastTurnNo?: number;
   /** Primary diagnosis text, set once a result is loaded; searched by history. */
   diagnosis?: string;
   /** The confidence label the result screen showed; null when it showed none. */
@@ -60,6 +72,8 @@ type Ctx = {
   items: SessionItem[];
   add(i: SessionItem): void;
   update(id: string, p: Partial<SessionItem>): void;
+  /** The consultation `id` has at least turns 0..`turnNo`; only ever rises. */
+  noteTurn(id: string, turnNo: number | undefined): void;
   get(id: string): SessionItem | undefined;
   remove(id: string): void;
   /**
@@ -82,6 +96,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const update = useCallback(
     (id: string, p: Partial<SessionItem>) =>
       setItems((x) => x.map((y) => (y.id === id ? { ...y, ...p } : y))),
+    [],
+  );
+  const noteTurn = useCallback(
+    (id: string, turnNo: number | undefined) =>
+      setItems((x) =>
+        turnNo !== undefined &&
+        Number.isInteger(turnNo) &&
+        turnNo > 0 &&
+        turnNo <= 20 &&
+        x.some((y) => y.id === id && (y.lastTurnNo ?? 0) < turnNo)
+          ? x.map((y) => (y.id === id ? { ...y, lastTurnNo: turnNo } : y))
+          : x,
+      ),
     [],
   );
   const remove = useCallback(
@@ -120,12 +147,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       items,
       add,
       update,
+      noteTurn,
       remove,
       replaceId,
       clear,
       get: (id: string) => items.find((i) => i.id === id),
     }),
-    [items, add, update, remove, replaceId, clear],
+    [items, add, update, noteTurn, remove, replaceId, clear],
   );
   return <SessionCtx.Provider value={value}>{children}</SessionCtx.Provider>;
 }

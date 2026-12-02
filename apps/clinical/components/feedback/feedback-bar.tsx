@@ -23,12 +23,19 @@ export type FeedbackBarHandle = {
 
 export function FeedbackBar({
   queryId,
+  rootId,
   view,
   onDone,
   trailing,
   ref,
 }: {
   queryId: string;
+  /**
+   * The consultation's first question, when `queryId` is a later turn of it
+   * (feedback per turn, design §9.1): the sent marker is kept on the root's
+   * history item, by turn.
+   */
+  rootId?: string;
   view: ResultView;
   onDone?(k: "agree" | "correct"): void;
   trailing?: React.ReactNode;
@@ -36,7 +43,23 @@ export function FeedbackBar({
 }) {
   const fb = useFeedback();
   const session = useSession();
-  const sent = session.get(queryId)?.feedback;
+  const turn = rootId !== undefined && rootId !== queryId ? rootId : null;
+  const sent = turn
+    ? session.get(turn)?.turnFeedback?.[queryId]
+    : session.get(queryId)?.feedback;
+  const { get, update: rawUpdate } = session;
+  const update = useCallback(
+    (
+      id: string,
+      p: { feedback: "agree" | "correct" | "reviewed"; agreedAt?: number },
+    ) => {
+      if (!turn) return rawUpdate(id, p);
+      rawUpdate(turn, {
+        turnFeedback: { ...(get(turn)?.turnFeedback ?? {}), [id]: p.feedback },
+      });
+    },
+    [turn, get, rawUpdate],
+  );
   const [local, setMode] = useState<
     "idle" | "correcting" | "agreed" | "corrected"
   >("idle");
@@ -53,7 +76,6 @@ export function FeedbackBar({
   // ⌘P, tab close) with the same prompt as an unsent consultation draft.
   const [draftDirty, setDraftDirty] = useState(false);
   const { mutate } = fb;
-  const { update } = session;
   // A ref, so two keydowns in the same tick can't both pass the pending check.
   const inflight = useRef(false);
   const agree = useCallback(() => {
@@ -157,7 +179,7 @@ export function FeedbackBar({
                 {
                   onSuccess: (out) => {
                     setQueued(out.status === "queued");
-                    session.update(queryId, { feedback: "correct" });
+                    update(queryId, { feedback: "correct" });
                     setMode("corrected");
                     onDone?.("correct");
                   },

@@ -60,6 +60,20 @@ export interface QueryStatusOut {
   activity?: Activity | null;
   /** Core 1.50.0: while queued, questions ahead, 0–3 (3 = 3 or more). */
   queue_ahead?: number | null;
+  /**
+   * Core 1.51.0 (interactive consultations): the consultation this question
+   * is a turn of, its number (0 for the first question) and kind. Absent
+   * from older cores. Read through `readTurnStatus` (lib/thread/read.ts).
+   */
+  thread_id?: string;
+  turn_no?: number;
+  turn_kind?: string;
+  /**
+   * Core 1.51.0: set when `completed`. `answer`: read the result.
+   * `needs_info`: MHAI asked for details (the result is 404); read the
+   * thread. Absent or null from older cores (an answer).
+   */
+  outcome?: string | null;
 }
 
 export interface Citation {
@@ -71,6 +85,13 @@ export interface Citation {
   nli_confidence: number;
   action: "PASS" | "FLAG" | "REDACT";
   reason: string;
+  /**
+   * Core 1.52.0 (additive, interactive consultations): true when this claim
+   * contradicts an earlier checked answer of the same consultation. A
+   * marker, never a gate. Read only through `differsFromEarlier`
+   * (result-view.ts): absent or anything but `true` is false.
+   */
+  changed_from_earlier?: boolean;
 }
 
 /**
@@ -205,6 +226,16 @@ export interface CorrectionConsultationOut {
   clinical_question: string;
   urgency: Urgency;
   specialty: string | null;
+  /** Core 1.51.0: the corrected answer's turn (0 for a first question). */
+  turn_no?: number;
+  /** Core 1.51.0: `question`, `follow_up` or `clarification`. */
+  turn_kind?: string;
+  /**
+   * Core 1.51.0: the turns before the corrected one in the same
+   * consultation, oldest first, masked copies only. Read through
+   * `readEarlierTurns` (lib/thread/read.ts).
+   */
+  earlier_turns?: unknown;
 }
 
 export interface CorrectionOut {

@@ -6,15 +6,33 @@ import { useAuth } from "../auth/auth-context";
 import { AuthTestProvider, TEST_USER } from "@/tests/auth-wrapper";
 import { useSession } from "../session-store";
 import { ownerId } from "./crypto";
-import { OutboxProvider, useOutbox } from "./outbox-context";
+import {
+  isRetryableTurnRefusal,
+  OutboxProvider,
+  useOutbox,
+  withTurnLock,
+} from "./outbox-context";
 import { ToastProvider } from "@mhai/ui/toast";
+import { TURN_FAILURE_TEXT, turnFailure } from "./outbox";
 import { OutboxIndicator } from "@/components/states/outbox-indicator";
 
 const createQuery = vi.fn();
 const sendFeedback = vi.fn();
+const createTurn = vi.fn();
 vi.mock("@/lib/api/client", () => ({
-  getClient: () => ({ createQuery, sendFeedback }),
+  getClient: () => ({ createQuery, sendFeedback, createTurn }),
 }));
+// Lets one test store two waiting turns of a thread, as a tab without the
+// lock (an older build) might have done.
+const race = { on: false };
+vi.mock("./outbox", async (orig) => {
+  const real = await orig<typeof import("./outbox")>();
+  return {
+    ...real,
+    turnQueueRefusal: (...a: Parameters<typeof real.turnQueueRefusal>) =>
+      race.on ? null : real.turnQueueRefusal(...a),
+  };
+});
 vi.mock("./crypto", async (orig) => {
   const real = await orig<typeof import("./crypto")>();
   return { ...real, ownerId: vi.fn(real.ownerId) };
@@ -68,6 +86,7 @@ let onLine: ReturnType<typeof vi.spyOn>;
 beforeEach(async () => {
   createQuery.mockReset();
   sendFeedback.mockReset();
+  createTurn.mockReset();
   onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   await new Promise<void>((r) => {
     const req = indexedDB.deleteDatabase("mhai-outbox");
@@ -75,6 +94,232 @@ beforeEach(async () => {
   });
 });
 afterEach(() => vi.restoreAllMocks());
+
+describe("OutboxProvider: waiting turns (design §4.7)", () => {
+  const FOLLOW_UP = {
+    kind: "follow_up" as const,
+    question: "What if she is pregnant?",
+  };
+
+  it("refuses a turn on an unsent question, a busy thread or a second waiting turn", async () => {
+    const { result } = renderHook(use, { wrapper });
+    await act(async () => {
+      await expect(
+        result.current.box.queueTurn("local-1", FOLLOW_UP, true),
+      ).rejects.toMatchObject({ reason: "root_not_sent" });
+      await expect(
+        result.current.box.queueTurn("q-root", FOLLOW_UP, false),
+      ).rejects.toMatchObject({ reason: "busy" });
+      await result.current.box.queueTurn("q-root", FOLLOW_UP, true, "k-1");
+      await expect(
+        result.current.box.queueTurn("q-root", FOLLOW_UP, true),
+      ).rejects.toMatchObject({ reason: "one_waiting" });
+    });
+    await waitFor(() => expect(result.current.box.items).toHaveLength(1));
+  });
+
+  it("sends with its key once online, and counts it as sent for the thread", async () => {
+    createTurn.mockResolvedValue({
+      query_id: "t-1",
+      thread_id: "q-root",
+      turn_no: 1,
+      status: "queued",
+    });
+    const { result } = renderHook(use, { wrapper });
+    await act(async () => {
+      await result.current.box.queueTurn("q-root", FOLLOW_UP, true, "k-1");
+    });
+    onLine.mockReturnValue(true);
+    await act(async () => void window.dispatchEvent(new Event("online")));
+    await waitFor(() => expect(result.current.box.items).toHaveLength(0));
+    expect(createTurn).toHaveBeenCalledWith("q-root", FOLLOW_UP, {
+      idempotencyKey: "k-1",
+    });
+    expect(result.current.box.sentTurns["q-root"]).toBe(1);
+  });
+
+  it("never keeps two waiting turns of a thread, even on concurrent clicks", async () => {
+    const { result } = renderHook(use, { wrapper });
+    let outcomes: PromiseSettledResult<void>[] = [];
+    await act(async () => {
+      outcomes = await Promise.allSettled([
+        result.current.box.queueTurn("q-root", FOLLOW_UP, true, "k-1"),
+        result.current.box.queueTurn("q-root", FOLLOW_UP, true, "k-2"),
+        result.current.box.queueTurn("q-root", FOLLOW_UP, true, "k-3"),
+      ]);
+    });
+    expect(outcomes.filter((o) => o.status === "fulfilled")).toHaveLength(1);
+    for (const o of outcomes.filter((o) => o.status === "rejected"))
+      expect((o as PromiseRejectedResult).reason).toMatchObject({
+        reason: "one_waiting",
+      });
+    await waitFor(() => expect(result.current.box.items).toHaveLength(1));
+  });
+
+  it("takes the cross-tab lock (Web Locks) around the check and the add", async () => {
+    const names: string[] = [];
+    const request = vi.fn(async (name: string, fn: () => Promise<unknown>) => {
+      names.push(name);
+      return fn();
+    });
+    Object.defineProperty(navigator, "locks", {
+      value: { request },
+      configurable: true,
+    });
+    try {
+      await expect(withTurnLock(async () => 7)).resolves.toBe(7);
+      const { result } = renderHook(use, { wrapper });
+      await act(async () => {
+        await result.current.box.queueTurn("q-root", FOLLOW_UP, true);
+      });
+      // One name for every thread: nothing about the consultation in it.
+      expect(names).toEqual(["mhai-outbox-turns", "mhai-outbox-turns"]);
+    } finally {
+      delete (navigator as { locks?: unknown }).locks;
+    }
+  });
+
+  it("keeps running queued work after one locked call fails", async () => {
+    await expect(
+      withTurnLock(async () => {
+        throw new Error("x");
+      }),
+    ).rejects.toThrow("x");
+    await expect(withTurnLock(async () => "next")).resolves.toBe("next");
+  });
+
+  it("sends only the first of two waiting turns of a thread (another tab raced)", async () => {
+    createTurn.mockResolvedValue({
+      query_id: "t-1",
+      thread_id: "q-root",
+      turn_no: 1,
+      status: "queued",
+    });
+    const { result } = renderHook(use, { wrapper });
+    race.on = true;
+    try {
+      await act(async () => {
+        await result.current.box.queueTurn("q-root", FOLLOW_UP, true, "k-a");
+        await result.current.box.queueTurn("q-root", FOLLOW_UP, true, "k-b");
+      });
+    } finally {
+      race.on = false;
+    }
+    await waitFor(() => expect(result.current.box.items).toHaveLength(2));
+    onLine.mockReturnValue(true);
+    act(() => result.current.box.syncNow());
+    await waitFor(() => expect(result.current.box.items).toHaveLength(1));
+    expect(createTurn).toHaveBeenCalledTimes(1);
+    expect(createTurn).toHaveBeenCalledWith("q-root", FOLLOW_UP, {
+      idempotencyKey: "k-a",
+    });
+    expect(result.current.box.items[0]).toMatchObject({
+      idempotencyKey: "k-b",
+      status: "failed",
+    });
+  });
+
+  it("treats 409 thread_busy and 409 conflict as not yet, and nothing else", () => {
+    expect(isRetryableTurnRefusal(new ApiError(409, "thread_busy"))).toBe(true);
+    expect(isRetryableTurnRefusal(new ApiError(409, "conflict"))).toBe(true);
+    expect(isRetryableTurnRefusal(new ApiError(409, "thread_closed"))).toBe(
+      false,
+    );
+    expect(isRetryableTurnRefusal(new ApiError(422, "conflict"))).toBe(false);
+    expect(isRetryableTurnRefusal(new Error("conflict"))).toBe(false);
+  });
+
+  it.each(["thread_busy", "conflict"])(
+    "waits and retries on 409 %s",
+    async (code) => {
+      createTurn
+        .mockRejectedValueOnce(new ApiError(409, code))
+        .mockResolvedValueOnce({
+          query_id: "t-1",
+          thread_id: "q-root",
+          turn_no: 1,
+          status: "queued",
+        });
+      const { result } = renderHook(use, { wrapper });
+      await act(
+        async () =>
+          void (await result.current.box.queueTurn("q-root", FOLLOW_UP, true)),
+      );
+      onLine.mockReturnValue(true);
+      act(() => result.current.box.syncNow());
+      await waitFor(() => expect(createTurn).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(result.current.box.syncing).toBe(false));
+      expect(result.current.box.items[0]?.status).toBe("waiting");
+      act(() => result.current.box.syncNow());
+      await waitFor(() => expect(result.current.box.items).toHaveLength(0));
+    },
+  );
+
+  it.each([
+    [new ApiError(409, "thread_closed"), "thread_closed"],
+    [new ApiError(409, "route_unsupported"), "thread_closed"],
+    [new ApiError(422, "clarification_mismatch"), "clarification_mismatch"],
+    [new ApiError(422, "validation_failed"), "rejected"],
+  ])(
+    "marks a turn refused with %s as failed (%s), and keeps it",
+    async (err, code) => {
+      createTurn.mockRejectedValue(err);
+      const { result } = renderHook(use, { wrapper });
+      await act(
+        async () =>
+          void (await result.current.box.queueTurn("q-root", FOLLOW_UP, true)),
+      );
+      onLine.mockReturnValue(true);
+      act(() => result.current.box.syncNow());
+      await waitFor(() =>
+        expect(result.current.box.items[0]?.status).toBe("failed"),
+      );
+      expect(result.current.box.items[0]?.error).toBe(code);
+      // A failed turn no longer blocks a new one on the same thread.
+      await act(async () => {
+        onLine.mockReturnValue(false);
+        await result.current.box.queueTurn("q-root", FOLLOW_UP, true);
+      });
+    },
+  );
+
+  it("stops retrying a turn whose key stays reserved (409 conflict), and says so", async () => {
+    createTurn.mockRejectedValue(new ApiError(409, "conflict"));
+    const realNow = Date.now.bind(Date);
+    let skew = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => realNow() + skew);
+    const { result } = renderHook(use, { wrapper });
+    await act(
+      async () =>
+        void (await result.current.box.queueTurn("q-root", FOLLOW_UP, true)),
+    );
+    onLine.mockReturnValue(true);
+    const tryOnce = async (n: number) => {
+      act(() => result.current.box.syncNow());
+      await waitFor(() => expect(createTurn).toHaveBeenCalledTimes(n));
+      await waitFor(() => expect(result.current.box.syncing).toBe(false));
+    };
+    // Four refusals over twelve minutes: still waiting (not enough tries).
+    for (let n = 1; n <= 4; n++) {
+      await tryOnce(n);
+      expect(result.current.box.items[0]?.status).toBe("waiting");
+      skew += 4 * 60_000;
+    }
+    // The fifth, sixteen minutes after the first: given up.
+    await tryOnce(5);
+    await waitFor(() =>
+      expect(result.current.box.items[0]?.status).toBe("failed"),
+    );
+    expect(result.current.box.items[0]?.error).toBe("stuck");
+    expect(TURN_FAILURE_TEXT[turnFailure("stuck")]).toBe(
+      "This question couldn't be sent. Open the consultation to try again.",
+    );
+    // Failed items are never sent again.
+    act(() => result.current.box.syncNow());
+    await waitFor(() => expect(result.current.box.syncing).toBe(false));
+    expect(createTurn).toHaveBeenCalledTimes(5);
+  });
+});
 
 describe("OutboxProvider", () => {
   it("queues offline, then syncs once online, in order, with each key", async () => {

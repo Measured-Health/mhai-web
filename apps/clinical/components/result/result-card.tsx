@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 import { Copy } from "lucide-react";
 import { sourceStatus } from "@/lib/labels";
-import type { ResultView } from "@/lib/result-view";
+import { DIFFERS_FROM_EARLIER, type ResultView } from "@/lib/result-view";
 import { REDUCED_ACCURACY, REVIEW_EYEBROW } from "../feedback/export-model";
 import { Banner } from "@mhai/ui/banner";
 import { ConfidencePill } from "../ui/confidence-pill";
@@ -105,17 +105,26 @@ export function ResultCard({
               Recommended next steps
             </h3>
             <ul className="list-disc space-y-1 pl-[18px] text-[14.5px] leading-[1.75] text-ink-2">
-              {parsed.steps.map((s, i) => (
-                <li key={i}>
-                  {s.citation &&
-                  sourceStatus(s.citation.action) === "removed" ? (
-                    <s className="decoration-bad">{s.text}</s>
-                  ) : (
-                    s.text
-                  )}
-                  {s.citation && <CitationTag c={s.citation} />}
-                </li>
-              ))}
+              {parsed.steps.map((s, i) => {
+                const removed =
+                  !!s.citation && sourceStatus(s.citation.action) === "removed";
+                return (
+                  <li key={i}>
+                    {removed ? (
+                      <s className="decoration-bad">{s.text}</s>
+                    ) : (
+                      s.text
+                    )}
+                    {s.citation && <CitationTag c={s.citation} />}
+                    {/* A neutral notice, not a warning: it blocks nothing (design §7.8). */}
+                    {s.differs && !removed && (
+                      <span className="ml-1 inline-flex items-center whitespace-nowrap rounded-[7px] border border-line px-2 py-0.5 align-middle text-[11px] font-medium text-ink-2">
+                        {DIFFERS_FROM_EARLIER}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </section>
         )}

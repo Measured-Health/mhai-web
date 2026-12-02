@@ -236,3 +236,40 @@ describe("ResultCard, contract v1.2.0", () => {
     expect(screen.queryByText(/were masked/)).toBeNull();
   });
 });
+
+describe("ResultCard: Differs from the earlier answer (core 1.52.0)", () => {
+  const marked: ClinicalResultOut = {
+    ...FIXTURES.high,
+    citations: FIXTURES.high.citations.map((c, i) =>
+      i === 0 ? { ...c, changed_from_earlier: true } : c,
+    ),
+  };
+  const show = (followUp: boolean) =>
+    render(
+      <HighlightProvider>
+        <ResultCard
+          view={toResultView(marked)}
+          parsed={parseBody(marked.response_text, marked.citations, followUp)}
+        />
+      </HighlightProvider>,
+    );
+
+  it("marks the changed claim of a follow-up, as a notice, not a warning", () => {
+    show(true);
+    const notes = screen.getAllByText("Differs from the earlier answer");
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.closest("li")).toHaveTextContent(
+      /12-lead ECG within 10 minutes of arrival/,
+    );
+    expect(notes[0]!.closest("[role=alert]")).toBeNull();
+    // The answer is shown as it would be without the marker.
+    expect(
+      screen.getByRole("status", { name: /High confidence/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows nothing on a first question", () => {
+    show(false);
+    expect(screen.queryByText("Differs from the earlier answer")).toBeNull();
+  });
+});

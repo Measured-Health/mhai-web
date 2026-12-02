@@ -15,6 +15,11 @@ import { useOutbox } from "./offline/outbox-context";
 import { isLocalId } from "./offline/outbox";
 import { titleFor, useSession } from "./session-store";
 import { movementKey, readActivity, readQueueAhead } from "./activity";
+import { ApiError } from "./api/errors";
+import type { ClarificationRating, TurnCreateIn } from "./api/thread-contract";
+import { TurnQueueError } from "./offline/outbox";
+import { readOutcome, readThread, type Thread } from "./thread/read";
+import { CLARIFICATION_PENDING } from "./thread/wording";
 
 export function useSubmitQuery() {
   const session = useSession();
@@ -147,6 +152,21 @@ export function useQueryStatus(
     queueAhead,
     stalled,
     error: q.error,
+    /**
+     * Core 1.51.0: `answer`, `needs_info` (no result: the thread holds the
+     * request for details), `unknown` (the failed view) or null before
+     * completion. An older core's completed question is an answer.
+     */
+    outcome: readOutcome(raw, q.data?.outcome),
+    /**
+     * Core 1.51.0: the consultation this question is a turn of, and its
+     * number (0 for a first question). Null from an older core or when off.
+     */
+    threadId: typeof q.data?.thread_id === "string" ? q.data.thread_id : null,
+    turnNo:
+      Number.isInteger(q.data?.turn_no) && (q.data?.turn_no ?? -1) >= 0
+        ? (q.data!.turn_no as number)
+        : null,
     /** The failed view: failed, stalled, or the status call gave up. */
     failed: status === "failed" || stalled || q.isError,
   };
@@ -208,5 +228,155 @@ export function useFeedback() {
       f: FeedbackIn,
       options?: Parameters<typeof m.mutateAsync>[1],
     ) => m.mutateAsync({ f, key: crypto.randomUUID() }, options),
+  };
+}
+
+/**
+ * The consultation as a thread (core 1.51.0), read through `readThread`.
+ * Polls while a turn is in flight, backing off as `useQueryStatus` does.
+ * `unavailable`: the feature is off for this hospital or deployment (404),
+ * so the screen is today's single answer. `failed`: a reply that couldn't be
+ * read, or the call gave up.
+ */
+export function useThread(rootId: string, enabled: boolean) {
+  const net = useNetwork();
+  const startedAt = useRef<number | null>(null);
+  const q = useQuery({
+    queryKey: ["thread", rootId],
+    queryFn: async (): Promise<Thread | "unavailable" | null> => {
+      try {
+        return readThread(await getClient().getThread(rootId));
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) return "unavailable";
+        throw e;
+      }
+    },
+    enabled: enabled && !isLocalId(rootId),
+    refetchInterval: (query) => {
+      const d = query.state.data;
+      if (!d || d === "unavailable" || d.state !== "busy" || !net.online)
+        return false;
+      return pollDelay(Date.now() - (startedAt.current ?? Date.now()), net);
+    },
+    retry: (n, e) => shouldRetry(n, e),
+    retryDelay,
+    // The clinician's own words: memory only, and only while on screen.
+    gcTime: 0,
+  });
+  const busy = q.data && q.data !== "unavailable" && q.data.state === "busy";
+  useEffect(() => {
+    if (busy) startedAt.current = Date.now();
+  }, [busy]);
+  return {
+    thread: q.data && q.data !== "unavailable" ? q.data : null,
+    unavailable: q.data === "unavailable",
+    failed: q.isError || q.data === null,
+    loading: q.isPending && q.fetchStatus !== "idle",
+    /** A read is under way (a refetch included). */
+    fetching: q.fetchStatus === "fetching",
+    refetch: q.refetch,
+  };
+}
+
+/**
+ * Sends a turn. Offline, or on a weak connection, it waits on this device
+ * (encrypted, the same key) when the outbox allows it (design §4.7); the
+ * caller says whether the thread's latest turn is finished.
+ */
+export function useCreateTurn(rootId: string) {
+  const outbox = useOutbox();
+  const qc = useQueryClient();
+  const { noteTurn } = useSession();
+  const m = useMutation({
+    mutationFn: async ({
+      t,
+      key,
+      latestFinished,
+    }: {
+      t: TurnCreateIn;
+      key: string;
+      latestFinished: boolean;
+    }): Promise<{ status: "queued_here" | "sent"; queryId?: string }> => {
+      if (!navigator.onLine) {
+        await outbox.queueTurn(rootId, t, latestFinished, key);
+        return { status: "queued_here" };
+      }
+      try {
+        const r = await getClient().createTurn(rootId, t, {
+          idempotencyKey: key,
+        });
+        // The consultation now has this turn: a thread read later without
+        // it is missing turns.
+        noteTurn(rootId, r.turn_no);
+        return { status: "sent", queryId: r.query_id };
+      } catch (e) {
+        if (!isTransient(e)) throw e;
+        await outbox.queueTurn(rootId, t, latestFinished, key);
+        return { status: "queued_here" };
+      }
+    },
+    networkMode: "always",
+    retry: false,
+    onSettled: () => qc.invalidateQueries({ queryKey: ["thread", rootId] }),
+  });
+  return {
+    ...m,
+    send: (
+      t: TurnCreateIn,
+      latestFinished: boolean,
+      options?: Parameters<typeof m.mutate>[1],
+    ) => m.mutate({ t, key: crypto.randomUUID(), latestFinished }, options),
+  };
+}
+
+/** The plain words for a turn that wasn't sent. */
+export function turnErrorText(e: unknown): string {
+  if (e instanceof TurnQueueError)
+    return e.reason === "root_not_sent"
+      ? "Send the question first."
+      : e.reason === "one_waiting"
+        ? "A follow-up is already waiting to send. Wait for its answer first."
+        : "MHAI is checking the previous answer.";
+  if (e instanceof ApiError) {
+    if (e.code === "thread_busy" || (e.status === 409 && e.code === "conflict"))
+      return "MHAI is checking the previous answer. Try again when it's done.";
+    if (
+      e.code === "thread_closed" ||
+      e.code === "route_unsupported" ||
+      e.status === 404
+    )
+      return "This consultation can't take more questions. Start a new one?";
+    if (e.code === "clarification_pending") return CLARIFICATION_PENDING;
+    if (e.code === "clarification_mismatch")
+      return "The details requested have changed or were already sent. The consultation has been reloaded: answer again.";
+    if (e.code === "rate_limited")
+      return "Too many questions for now. Wait a few minutes and try again.";
+    if (e.code === "validation_failed")
+      return "Check what you typed and try again.";
+  }
+  return "Couldn't send. Check your connection and try again.";
+}
+
+/** "Was this needed? Yes / No" on a request for details. */
+export function useRateClarification(rootId: string) {
+  const qc = useQueryClient();
+  const m = useMutation({
+    mutationFn: ({
+      id,
+      rating,
+      key,
+    }: {
+      id: string;
+      rating: ClarificationRating;
+      key: string;
+    }) => getClient().rateClarification(id, rating, { idempotencyKey: key }),
+    retry: (n, e) => shouldRetry(n, e),
+    retryDelay,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["thread", rootId] }),
+  });
+  return {
+    ...m,
+    rate: (id: string, rating: ClarificationRating) =>
+      m.mutate({ id, rating, key: crypto.randomUUID() }),
   };
 }
