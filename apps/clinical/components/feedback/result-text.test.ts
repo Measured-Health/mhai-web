@@ -74,3 +74,44 @@ describe("resultAsText", () => {
       expect(t).not.toMatch(new RegExp(`\\b${term}\\b`, "i"));
   });
 });
+
+describe("Differs from the earlier answer in the copied text", () => {
+  const marked: ClinicalResultOut = {
+    ...FIXTURES.high,
+    citations: FIXTURES.high.citations.map((c, i) =>
+      i === 1 ? { ...c, changed_from_earlier: true } : c,
+    ),
+  };
+
+  it("adds the notice to a follow-up's changed step only", () => {
+    const t = resultAsText(
+      toResultView(marked),
+      parseBody(marked.response_text, marked.citations, true),
+    );
+    expect(t).toMatch(
+      /2\. Serial high-sensitivity troponin at 0 and 3 hours \[\d\] \(Differs from the earlier answer\)/,
+    );
+    expect(t.match(/Differs from the earlier answer/g)).toHaveLength(1);
+  });
+
+  it("adds nothing to a first question", () => {
+    expect(text(marked)).not.toContain("Differs from the earlier answer");
+  });
+
+  it("adds nothing to a step the safety checks removed", () => {
+    const r: ClinicalResultOut = {
+      ...FIXTURES.review,
+      citations: FIXTURES.review.citations.map((c) => ({
+        ...c,
+        changed_from_earlier: true,
+      })),
+    };
+    const t = resultAsText(
+      toResultView(r),
+      parseBody(r.response_text, r.citations, true),
+    );
+    // Step 1 (FLAG) keeps the notice; step 2 (REDACT) is removed.
+    expect(t.match(/Differs from the earlier answer/g)).toHaveLength(1);
+    expect(t).toMatch(/2\. \[removed by safety checks\]$/m);
+  });
+});

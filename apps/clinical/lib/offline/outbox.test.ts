@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as cryptoMod from "./crypto";
 import {
   OUTBOX_TTL_MS,
+  TURN_CONFLICT_MAX_MS,
+  TURN_CONFLICT_MAX_TRIES,
   TURN_FAILURE_TEXT,
   createOutbox,
   isLocalId,
@@ -188,7 +190,46 @@ describe("which turns may wait on this device (design §4.7)", () => {
     expect(TURN_FAILURE_TEXT[turnFailure("clarification_mismatch")]).toBe(
       "The details requested have changed. Open the consultation to answer again.",
     );
+    expect(TURN_FAILURE_TEXT[turnFailure("stuck")]).toBe(
+      "This question couldn't be sent. Open the consultation to try again.",
+    );
     expect(turnFailure("anything else")).toBe("rejected");
     expect(turnFailure(undefined)).toBe("rejected");
+  });
+});
+
+describe("a turn whose key stays reserved (409 conflict)", () => {
+  const TURN = {
+    rootId: "q-root",
+    turn: { kind: "follow_up" as const, question: "Synthetic follow-up" },
+  };
+
+  it("is given up only after enough tries AND enough time", async () => {
+    let t = 1_000;
+    const box = createOutbox({ key: key(), now: () => t });
+    const { id } = await box.add("o", "turn", TURN);
+    // A quick burst of refusals never fails it, however many.
+    for (let n = 0; n < TURN_CONFLICT_MAX_TRIES * 2; n++)
+      expect(await box.noteConflict(id)).toBe("waiting");
+    t += TURN_CONFLICT_MAX_MS;
+    expect(await box.noteConflict(id)).toBe("failed");
+    const [item] = await box.list("o");
+    expect(item).toMatchObject({ status: "failed", error: "stuck" });
+  });
+
+  it("a long wait with few tries doesn't fail it either", async () => {
+    let t = 1_000;
+    const box = createOutbox({ key: key(), now: () => t });
+    const { id } = await box.add("o", "turn", TURN);
+    expect(await box.noteConflict(id)).toBe("waiting");
+    t += 6 * 3_600_000;
+    for (let n = 2; n < TURN_CONFLICT_MAX_TRIES; n++)
+      expect(await box.noteConflict(id)).toBe("waiting");
+    expect(await box.noteConflict(id)).toBe("failed");
+  });
+
+  it("does nothing for an item already gone", async () => {
+    const box = createOutbox({ key: key(), now: () => 1 });
+    expect(await box.noteConflict("missing")).toBe("waiting");
   });
 });

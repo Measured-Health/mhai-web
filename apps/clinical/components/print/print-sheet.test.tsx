@@ -123,3 +123,32 @@ describe("PrintSheet", () => {
       expect(t).not.toMatch(new RegExp(`\\b${term}\\b`, "i"));
   });
 });
+
+describe("PrintSheet: Differs from the earlier answer", () => {
+  it("prints the notice after a follow-up's changed step", () => {
+    const r: ClinicalResultOut = {
+      ...FIXTURES.high,
+      citations: FIXTURES.high.citations.map((c, i) =>
+        i === 2 ? { ...c, changed_from_earlier: true } : c,
+      ),
+    };
+    const { container } = render(
+      <PrintSheet
+        view={toResultView(r)}
+        parsed={parseBody(r.response_text, r.citations, true)}
+        query={query}
+        printedAt="now"
+      />,
+    );
+    const steps = [...container.querySelectorAll("ol > li")];
+    expect(steps.map((li) => li.textContent?.includes("Differs"))).toEqual([
+      false,
+      false,
+      true,
+      false,
+    ]);
+    expect(steps[2]!.textContent).toContain(
+      "(Differs from the earlier answer)",
+    );
+  });
+});

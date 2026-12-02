@@ -13,6 +13,7 @@ import {
   withTurnLock,
 } from "./outbox-context";
 import { ToastProvider } from "@mhai/ui/toast";
+import { TURN_FAILURE_TEXT, turnFailure } from "./outbox";
 import { OutboxIndicator } from "@/components/states/outbox-indicator";
 
 const createQuery = vi.fn();
@@ -281,6 +282,43 @@ describe("OutboxProvider: waiting turns (design §4.7)", () => {
       });
     },
   );
+
+  it("stops retrying a turn whose key stays reserved (409 conflict), and says so", async () => {
+    createTurn.mockRejectedValue(new ApiError(409, "conflict"));
+    const realNow = Date.now.bind(Date);
+    let skew = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => realNow() + skew);
+    const { result } = renderHook(use, { wrapper });
+    await act(
+      async () =>
+        void (await result.current.box.queueTurn("q-root", FOLLOW_UP, true)),
+    );
+    onLine.mockReturnValue(true);
+    const tryOnce = async (n: number) => {
+      act(() => result.current.box.syncNow());
+      await waitFor(() => expect(createTurn).toHaveBeenCalledTimes(n));
+      await waitFor(() => expect(result.current.box.syncing).toBe(false));
+    };
+    // Four refusals over twelve minutes: still waiting (not enough tries).
+    for (let n = 1; n <= 4; n++) {
+      await tryOnce(n);
+      expect(result.current.box.items[0]?.status).toBe("waiting");
+      skew += 4 * 60_000;
+    }
+    // The fifth, sixteen minutes after the first: given up.
+    await tryOnce(5);
+    await waitFor(() =>
+      expect(result.current.box.items[0]?.status).toBe("failed"),
+    );
+    expect(result.current.box.items[0]?.error).toBe("stuck");
+    expect(TURN_FAILURE_TEXT[turnFailure("stuck")]).toBe(
+      "This question couldn't be sent. Open the consultation to try again.",
+    );
+    // Failed items are never sent again.
+    act(() => result.current.box.syncNow());
+    await waitFor(() => expect(result.current.box.syncing).toBe(false));
+    expect(createTurn).toHaveBeenCalledTimes(5);
+  });
 });
 
 describe("OutboxProvider", () => {

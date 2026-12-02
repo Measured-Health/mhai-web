@@ -141,3 +141,32 @@ describe("thread wording", () => {
     );
   });
 });
+
+describe("printing a follow-up that differs from the earlier answer", () => {
+  const mark = (r: ClinicalResultOut): ClinicalResultOut => ({
+    ...r,
+    citations: r.citations.map((c, i) =>
+      i === 0 ? { ...c, changed_from_earlier: true } : c,
+    ),
+  });
+  const out = toThreadExport(
+    thread,
+    new Map<string, ClinicalResultOut>([
+      ["root-1", mark({ ...FIXTURES.high, query_id: "root-1" })],
+      ["turn-2", mark({ ...FIXTURES.review, query_id: "turn-2" })],
+    ]),
+  );
+  const notes = (i: number) => {
+    const t = out[i]!;
+    if (t.kind !== "answer") throw new Error("expected an answer");
+    return t.model.steps.map((s) => s.note);
+  };
+
+  it("carries the notice on the later turn's changed step", () => {
+    expect(notes(2)).toEqual(["Differs from the earlier answer", null]);
+  });
+
+  it("never on the first question", () => {
+    expect(notes(0).every((n) => n === null)).toBe(true);
+  });
+});

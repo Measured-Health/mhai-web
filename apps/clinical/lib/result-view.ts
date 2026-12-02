@@ -143,6 +143,22 @@ export function generatedByView(g: unknown): ResultView["generatedBy"] {
   };
 }
 
+/** The neutral notice on a follow-up's claim that changed (design §7.8). */
+export const DIFFERS_FROM_EARLIER = "Differs from the earlier answer";
+
+/**
+ * Read defensively (core 1.52.0): a claim differs from the earlier answer
+ * only when its citation says `changed_from_earlier: true`; absent, null or
+ * any other value is false. A notice only: it changes no decision.
+ */
+export function differsFromEarlier(c: unknown): boolean {
+  return (
+    typeof c === "object" &&
+    c !== null &&
+    (c as { changed_from_earlier?: unknown }).changed_from_earlier === true
+  );
+}
+
 // Worst status wins when one source backs several claims.
 const STATUS_RANK: Record<SourceStatus, number> = {
   verified: 0,

@@ -3,6 +3,7 @@ import type { ClinicalResultOut, Citation } from "./api/contract";
 import { FORBIDDEN_TERMS } from "./labels";
 import { FIXTURES } from "./api/fixtures";
 import {
+  differsFromEarlier,
   DEMO_DRAFT,
   LOCAL_DRAFT,
   MASKED_NOTICE,
@@ -499,5 +500,35 @@ describe("cited sources (core 1.30.0)", () => {
       expect(
         toResultView(base({ cited_sources: [bad as never] })).references,
       ).toEqual([]);
+  });
+});
+
+describe("changed_from_earlier (core 1.52.0)", () => {
+  it("is true only for a boolean true", () => {
+    expect(differsFromEarlier({ changed_from_earlier: true })).toBe(true);
+    for (const v of [false, "true", 1, null, undefined, {}, []])
+      expect(differsFromEarlier({ changed_from_earlier: v })).toBe(false);
+    expect(differsFromEarlier({})).toBe(false);
+    expect(differsFromEarlier(null)).toBe(false);
+    expect(differsFromEarlier("x")).toBe(false);
+  });
+
+  it("is a notice, never a gate: the decision and claim counts are the same either way", () => {
+    const marked: ClinicalResultOut = {
+      ...FIXTURES.high,
+      citations: FIXTURES.high.citations.map((c) => ({
+        ...c,
+        changed_from_earlier: true,
+      })),
+    };
+    const { kind, banner, confidence, claims, sources } = toResultView(marked);
+    const plain = toResultView(FIXTURES.high);
+    expect({ kind, banner, confidence, claims, sources }).toEqual({
+      kind: plain.kind,
+      banner: plain.banner,
+      confidence: plain.confidence,
+      claims: plain.claims,
+      sources: plain.sources,
+    });
   });
 });

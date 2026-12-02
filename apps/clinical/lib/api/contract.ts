@@ -85,6 +85,13 @@ export interface Citation {
   nli_confidence: number;
   action: "PASS" | "FLAG" | "REDACT";
   reason: string;
+  /**
+   * Core 1.52.0 (additive, interactive consultations): true when this claim
+   * contradicts an earlier checked answer of the same consultation. A
+   * marker, never a gate. Read only through `differsFromEarlier`
+   * (result-view.ts): absent or anything but `true` is false.
+   */
+  changed_from_earlier?: boolean;
 }
 
 /**

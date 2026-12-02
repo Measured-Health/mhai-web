@@ -44,3 +44,30 @@ describe("parseBody", () => {
     ]);
   });
 });
+
+describe("Differs from the earlier answer (core 1.52.0)", () => {
+  const changed = (t: string, v: unknown) =>
+    ({ ...cite(t), changed_from_earlier: v }) as ReturnType<typeof cite>;
+
+  it("marks a follow-up's changed claim", () => {
+    const r = parseBody(
+      "- Step one [1]\n- Step two [2]",
+      [changed("A", true), cite("B")],
+      true,
+    );
+    expect(r.steps[0]).toMatchObject({ text: "Step one", differs: true });
+    expect(r.steps[1]).not.toHaveProperty("differs");
+  });
+
+  it("never marks a first question's claims", () => {
+    const r = parseBody("- Step one [1]", [changed("A", true)]);
+    expect(r.steps[0]).not.toHaveProperty("differs");
+  });
+
+  it("reads anything but true as unchanged", () => {
+    for (const v of ["true", 1, null, undefined, false]) {
+      const r = parseBody("- Step one [1]", [changed("A", v)], true);
+      expect(r.steps[0]).not.toHaveProperty("differs");
+    }
+  });
+});

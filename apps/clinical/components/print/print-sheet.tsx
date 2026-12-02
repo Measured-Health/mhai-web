@@ -178,6 +178,7 @@ function PrintAnswer({ m }: { m: ExportModel }) {
           <li key={s.n}>
             {s.text}
             {s.ref && <sup> [{s.ref}]</sup>}
+            {s.note && <span className="italic"> ({s.note})</span>}
           </li>
         ))}
       </ol>

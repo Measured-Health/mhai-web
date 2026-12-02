@@ -19,7 +19,9 @@ export function resultAsText(
   if (m.steps.length) {
     out.push("", "Recommended next steps:");
     for (const s of m.steps)
-      out.push(`${s.n}. ${s.text}${s.ref ? ` [${s.ref}]` : ""}`);
+      out.push(
+        `${s.n}. ${s.text}${s.ref ? ` [${s.ref}]` : ""}${s.note ? ` (${s.note})` : ""}`,
+      );
   }
   if (m.sources.length)
     out.push(
