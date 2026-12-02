@@ -120,7 +120,15 @@ export function limitOptions(
   });
 }
 
-/** The section's parts, or null for a core before 1.51.0. */
+export const IC_UNAVAILABLE = `${IC_TITLE}: status unavailable`;
+export const IC_UNAVAILABLE_WHY =
+  "This part of Settings couldn't be read. You can still switch follow-up questions off.";
+
+/** Whether Settings has the section at all: core 1.51.0 sent the part. */
+export const hasInteractive = (data: HospitalSettingsOut) =>
+  data.interactive !== undefined;
+
+/** The section's parts, or null when they can't be shown (older core or unreadable). */
 export function interactiveOf(data: HospitalSettingsOut) {
   const ic = data.interactive;
   if (!ic) return null;
@@ -228,9 +236,7 @@ export function InteractiveSection({
   const toast = useToast();
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<AdminError | null>(null);
-  if (!parts) return null;
-  const { ic, choices } = parts;
-  const status = interactiveStatus(ic);
+  if (!hasInteractive(data)) return null;
 
   const switchOff = () => {
     setError(null);
@@ -248,28 +254,39 @@ export function InteractiveSection({
     });
   };
 
+  // Switch off needs nothing from the part: it stays when the part can't
+  // be read, so an admin can always turn the feature off.
+  const status = parts ? interactiveStatus(parts.ic) : null;
   return (
     <>
-      <Row title="Follow-up and clarifying questions" sub={status.why}>
-        <Chip tone={status.tone}>{status.label}</Chip>
-      </Row>
-      {INTERACTIVE_LIMITS.map((k) => (
-        <LimitRow
-          key={k}
-          k={k}
-          choices={choices[k]}
-          ceiling={ic.ceilings[k]}
-          saved={ic.limits[k]}
-          inForce={ic.effective[k]}
-          value={value(interactiveField(k))}
-          onChange={(v) => set(interactiveField(k), v)}
-        />
-      ))}
-      <p className="pt-1 text-[12px] text-ink-3">
-        A higher limit needs your two-step code. A lower one applies from the
-        next question.
-      </p>
-      {ic.position !== "off" && (
+      {parts && status ? (
+        <>
+          <Row title="Follow-up and clarifying questions" sub={status.why}>
+            <Chip tone={status.tone}>{status.label}</Chip>
+          </Row>
+          {INTERACTIVE_LIMITS.map((k) => (
+            <LimitRow
+              key={k}
+              k={k}
+              choices={parts.choices[k]}
+              ceiling={parts.ic.ceilings[k]}
+              saved={parts.ic.limits[k]}
+              inForce={parts.ic.effective[k]}
+              value={value(interactiveField(k))}
+              onChange={(v) => set(interactiveField(k), v)}
+            />
+          ))}
+          <p className="pt-1 text-[12px] text-ink-3">
+            A higher limit needs your two-step code. A lower one applies from
+            the next question.
+          </p>
+        </>
+      ) : (
+        <Row title={IC_UNAVAILABLE} sub={IC_UNAVAILABLE_WHY}>
+          <Chip tone="muted">Unavailable</Chip>
+        </Row>
+      )}
+      {parts?.ic.position !== "off" && (
         <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-line pt-3.5">
           <Button
             variant="ghost"

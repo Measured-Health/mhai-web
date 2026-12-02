@@ -349,6 +349,44 @@ describe("SettingsView: follow-up questions (core 1.51.0)", () => {
     ).toBeNull();
   });
 
+  it("an unreadable part: status unavailable, the rest of Settings, and Switch off", async () => {
+    const real = await holder.client.getSettings();
+    const off = vi.spyOn(holder.client, "switchOffInteractive");
+    vi.spyOn(holder.client, "getSettings").mockResolvedValue({
+      ...real,
+      limits: {
+        review_overdue_hours: real.limits.review_overdue_hours,
+        idle_timeout_minutes: real.limits.idle_timeout_minutes,
+      },
+      interactive: null,
+    });
+    renderAdmin(<SettingsView />);
+    // The rest of Settings is all there.
+    expect(await ready()).toBeChecked();
+    expect(screen.getByLabelText("Sign out after inactivity")).toHaveValue(
+      "30",
+    );
+    const r = region();
+    expect(
+      within(r).getByText("Follow-up questions: status unavailable"),
+    ).toBeInTheDocument();
+    // Nothing of the part is shown in part.
+    expect(
+      screen.queryByLabelText("Follow-up questions per consultation"),
+    ).toBeNull();
+    expect(within(r).queryByText("On")).toBeNull();
+    await userEvent.click(
+      within(r).getByRole("button", { name: "Switch off" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Switch off follow-up questions?",
+    });
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Switch off" }),
+    );
+    await waitFor(() => expect(off).toHaveBeenCalledTimes(1));
+  });
+
   it("saves a lower limit at once, with no code", async () => {
     const update = vi.spyOn(holder.client, "updateSettings");
     renderAdmin(<SettingsView />);

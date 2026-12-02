@@ -8,11 +8,17 @@ import {
   SETTINGS_SCHEMA,
 } from "./admin-schema";
 
-// The hospital settings reader, core 1.51.0's `interactive` part: strict,
-// failing closed, and all-or-none against an older core.
+// The hospital settings reader, core 1.51.0's `interactive` part: strict
+// and failing closed on its own ("status unavailable", `null`), all-or-none
+// against an older core, and never taking the rest of Settings down.
 
 const sample = () => mockAdminAs(DEMO_EMAILS.director).getSettings();
-const reads = (v: unknown) => SETTINGS_SCHEMA.safeParse(v).success;
+/** Whether the interactive part was read (the rest always must be). */
+const reads = (v: unknown) => {
+  const r = SETTINGS_SCHEMA.safeParse(v);
+  if (!r.success) throw new Error("the rest of Settings didn't read");
+  return r.data.interactive != null;
+};
 type Ic = NonNullable<HospitalSettingsOut["interactive"]>;
 const withIc = (s: HospitalSettingsOut, ic: Partial<Ic>) => ({
   ...s,
@@ -23,13 +29,28 @@ describe("SETTINGS_SCHEMA: interactive consultations", () => {
   it("reads core 1.51.0's settings, and an older core's without any of it", async () => {
     const s = await sample();
     expect(reads(s)).toBe(true);
+    expect(SETTINGS_SCHEMA.parse(s)).toEqual(s);
     const { interactive: _ic, ...older } = s;
     void _ic;
     const limits = {
       review_overdue_hours: s.limits.review_overdue_hours,
       idle_timeout_minutes: s.limits.idle_timeout_minutes,
     };
-    expect(reads({ ...older, limits })).toBe(true);
+    const read = SETTINGS_SCHEMA.parse({ ...older, limits });
+    // An older core: no section at all (not "unavailable").
+    expect(read.interactive).toBeUndefined();
+    expect(read).toEqual({ ...older, limits });
+  });
+
+  it("still refuses the rest of Settings when it doesn't match", async () => {
+    const s = await sample();
+    expect(SETTINGS_SCHEMA.safeParse({ ...s, extra: 1 }).success).toBe(false);
+    expect(
+      SETTINGS_SCHEMA.safeParse({
+        ...s,
+        limits: { ...s.limits, other_list: [1] },
+      }).success,
+    ).toBe(false);
   });
 
   it("refuses half of it: choices without the setting, or the setting without choices", async () => {

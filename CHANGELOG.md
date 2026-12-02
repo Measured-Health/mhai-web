@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Settings: the follow-up questions part is read on its own.** Core
+  1.51.0's `interactive` block and its five choice lists were read with the
+  rest of the settings reply, so a block that was half there, inconsistent
+  or of a shape this app doesn't know made all of Settings fail to load.
+  Now the rest of Settings is read strictly as before and the block on its
+  own: if it can't be read the section says "Follow-up questions: status
+  unavailable" (nothing of it shown in part) and still offers Switch off,
+  which needs nothing from the block. An older core still shows no section.
+
 ### Added
 
 - **Interactive consultations: the limits in hospital Settings and on the

@@ -125,8 +125,12 @@ export interface HospitalSettingsOut {
   /**
    * Follow-up and clarifying questions (core 1.51.0; owner's decisions of
    * 2 Dec 2026). Left out by an older core: then the section isn't shown.
+   * `null` when core sent it but it couldn't be read (half there,
+   * inconsistent, or of a shape this app doesn't know): the section says
+   * "status unavailable" and still offers Switch off. Read on its own, so it
+   * never hides the rest of Settings.
    */
-  interactive?: InteractiveSettings;
+  interactive?: InteractiveSettings | null;
 }
 
 /** The five interactive consultation limits, by core's names. */
