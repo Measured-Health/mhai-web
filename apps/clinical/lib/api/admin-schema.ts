@@ -7,6 +7,7 @@ import { z } from "zod";
 import {
   INTERACTIVE_LIMITS,
   interactiveField,
+  type HospitalSettingsOut,
   type InteractiveCeilings,
   type InteractiveLimits,
   type InteractivePosition,
@@ -187,41 +188,75 @@ const BASE_LIMITS = {
   idle_timeout_minutes: CHOICES,
 };
 
+const IC_FIELDS = INTERACTIVE_LIMITS.map(interactiveField);
+
 /**
- * `HospitalSettingsOut`. Core 1.51.0 added `interactive` and the five
- * `interactive_*` choice lists together: a reply has all of them or none
- * (an older core), never some. With them, each saved limit is one of its
- * choices and each ceiling is one too.
+ * The `interactive` part with its five choice lists, read strictly: each
+ * saved limit is one of its choices and each ceiling is one too.
  */
-export const SETTINGS_SCHEMA = z.union([
-  z.strictObject({
+const INTERACTIVE_PART = z
+  .strictObject({
+    choices: z.strictObject({
+      interactive_follow_ups: CHOICES.min(1),
+      interactive_clarify_rounds: CHOICES.min(1),
+      interactive_clarify_items: CHOICES.min(1),
+      interactive_open_hours: CHOICES.min(1),
+      interactive_turns_per_hour: CHOICES.min(1),
+    }),
+    interactive: INTERACTIVE_SCHEMA,
+  })
+  .refine((v) =>
+    INTERACTIVE_LIMITS.every((k) => {
+      const choices = v.choices[interactiveField(k)];
+      const c = v.interactive.ceilings[k];
+      return (
+        choices.includes(v.interactive.limits[k]) &&
+        (c === null || choices.includes(c))
+      );
+    }),
+  );
+
+/**
+ * `HospitalSettingsOut`. The rest of Settings is read strictly as before.
+ * Core 1.51.0's `interactive` and its five `interactive_*` choice lists are
+ * read on their own: an older core sends none of them (`interactive` is
+ * left out); a part that is half there, inconsistent or of a shape this app
+ * doesn't know reads as `interactive: null` ("status unavailable"), never
+ * shown in part, and never hides the rest of Settings.
+ */
+export const SETTINGS_SCHEMA = z
+  .strictObject({
     ...SETTINGS_BASE,
-    limits: z.strictObject(BASE_LIMITS),
-  }),
-  z
-    .strictObject({
-      ...SETTINGS_BASE,
-      limits: z.strictObject({
-        ...BASE_LIMITS,
-        interactive_follow_ups: CHOICES.min(1),
-        interactive_clarify_rounds: CHOICES.min(1),
-        interactive_clarify_items: CHOICES.min(1),
-        interactive_open_hours: CHOICES.min(1),
-        interactive_turns_per_hour: CHOICES.min(1),
-      }),
-      interactive: INTERACTIVE_SCHEMA,
-    })
-    .refine((v) =>
-      INTERACTIVE_LIMITS.every((k) => {
-        const choices = v.limits[interactiveField(k)];
-        const c = v.interactive.ceilings[k];
-        return (
-          choices.includes(v.interactive.limits[k]) &&
-          (c === null || choices.includes(c))
-        );
-      }),
-    ),
-]);
+    limits: z.strictObject({
+      ...BASE_LIMITS,
+      interactive_follow_ups: z.unknown().optional(),
+      interactive_clarify_rounds: z.unknown().optional(),
+      interactive_clarify_items: z.unknown().optional(),
+      interactive_open_hours: z.unknown().optional(),
+      interactive_turns_per_hour: z.unknown().optional(),
+    }),
+    interactive: z.unknown().optional(),
+  })
+  .transform(({ limits, interactive, ...rest }): HospitalSettingsOut => {
+    const base = {
+      review_overdue_hours: limits.review_overdue_hours,
+      idle_timeout_minutes: limits.idle_timeout_minutes,
+    };
+    const choices = Object.fromEntries(IC_FIELDS.map((f) => [f, limits[f]]));
+    // An older core: none of it.
+    if (
+      interactive === undefined &&
+      IC_FIELDS.every((f) => limits[f] === undefined)
+    )
+      return { ...rest, limits: base };
+    const part = INTERACTIVE_PART.safeParse({ choices, interactive });
+    if (!part.success) return { ...rest, limits: base, interactive: null };
+    return {
+      ...rest,
+      limits: { ...base, ...part.data.choices },
+      interactive: part.data.interactive,
+    };
+  });
 
 const GUARDED = z
   .strictObject({ value: count.nullable(), suppressed: z.boolean() })

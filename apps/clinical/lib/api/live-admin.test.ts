@@ -55,8 +55,40 @@ describe("live admin client (core 1.33.0)", () => {
     expect(call()[0]).toBe("/api/v1/hospital/settings/interactive/off");
     expect(call()[1].method).toBe("POST");
     expect(JSON.parse(String(call()[1].body))).toEqual({});
+    // A block it can't read is "status unavailable"; the rest still reads.
     json({ ...settings, interactive: { ...settings.interactive, extra: 1 } });
+    const read = await client().switchOffInteractive();
+    expect(read.interactive).toBeNull();
+    expect(read.hospital_name).toBe(settings.hospital_name);
+    // The rest of the reply is still read strictly.
+    json({ ...settings, hospital_name: 42 });
     await expect(client().switchOffInteractive()).rejects.toEqual(bad);
+  });
+
+  it("reads the interactive block on its own: Settings never hidden by it", async () => {
+    const settings = await sample.getSettings();
+    const base = {
+      review_overdue_hours: settings.limits.review_overdue_hours,
+      idle_timeout_minutes: settings.limits.idle_timeout_minutes,
+    };
+    for (const raw of [
+      { ...settings, interactive: { ...settings.interactive, position: "on" } },
+      { ...settings, interactive: "on" },
+      { ...settings, interactive: null },
+      { ...settings, limits: base },
+      {
+        ...settings,
+        limits: { ...settings.limits, interactive_open_hours: "12" },
+      },
+    ]) {
+      json(raw);
+      const read = await client().getSettings();
+      expect(read.interactive).toBeNull();
+      // None of the part's choice lists is kept when the part isn't read.
+      expect(read.limits).toEqual(base);
+      expect(read.idle_timeout_minutes).toBe(settings.idle_timeout_minutes);
+      expect(read.version).toBe(settings.version);
+    }
   });
 
   it("returns what core sent when it matches the contract", async () => {
