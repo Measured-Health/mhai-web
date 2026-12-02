@@ -27,6 +27,11 @@ export interface SessionItem {
   agreedAt?: number;
   /** Feedback already sent for this result; survives navigating away and back. */
   feedback?: "agree" | "correct" | "reviewed";
+  /**
+   * Feedback sent on later turns of this consultation (interactive
+   * consultations), by the turn's query id. Memory only, like the rest.
+   */
+  turnFeedback?: Record<string, "agree" | "correct" | "reviewed">;
   /** Primary diagnosis text, set once a result is loaded; searched by history. */
   diagnosis?: string;
   /** The confidence label the result screen showed; null when it showed none. */

@@ -412,6 +412,60 @@ Citation tags follow `Citation.action`: PASS shows a green "verified" tag,
 FLAG an amber "needs review" tag, and REDACT a red "removed" tag with the
 text struck through.
 
+### 4.5a Interactive consultations (follow-ups and requests for details)
+
+Design: mhai-multiagent `docs/specs/2026-12-01-interactive-consultations-design.md`
+(§4, §6.5, §9); core OpenAPI 1.51.0. On by default for every hospital
+(owner, 2 Dec 2026); while core answers 404 (switched off) the screen is
+the single answer above.
+
+```mermaid
+sequenceDiagram
+    actor U as Clinician
+    participant W as Clinical app (BFF)
+    participant A as MHAI API
+    W->>A: GET /queries/{root}  (status gains outcome)
+    alt outcome = answer
+        W->>A: GET /queries/{root}/result
+    end
+    W->>A: GET /queries/{root}/thread  (polled while busy)
+    A-->>W: ThreadOut (read by lib/thread/read.ts, fail closed)
+    U->>W: follow-up, or Submit details
+    W->>A: POST /queries/{root}/turns {kind, ...} + Idempotency-Key
+    loop each answered turn
+        W->>A: GET /queries/{turn}/result
+    end
+```
+
+- **Thread view** (`components/thread/`): turn 0 is today's result card;
+  each later turn shows the clinician's words or "Details added: ...",
+  "Asked after: answer N" and its own card from `toResultView`, with its own
+  feedback bar (`FeedbackIn.query_id` = the turn). Selecting a turn switches
+  the evidence dock. The composer (1,000 characters) is disabled while a
+  turn runs; a red flag replaces it with the red-flag message; other closed
+  reasons offer a new consultation pre-filled with the first question's own
+  form.
+- **Escalated turns** follow the single-answer rule: the review banner, the
+  draft under "Possible assessment · not verified", never a confidence
+  level.
+- **Requests for details** are rendered generically from the catalogue
+  `input` core sends (`number`, `age`, `choice` with `extra`, `checklist`
+  with `none`, `fields` with `min_filled`), each with "Not available"; the
+  form (`lib/thread/clarify-form.ts`) checks the same bounds, core decides
+  (422 `clarification_mismatch`). Never model text.
+- **Readers fail closed:** an unknown turn kind is not shown; an unknown
+  outcome or input type shows a "can't be shown" line and no form; an
+  unknown thread state is closed; a malformed frame is "couldn't load".
+- **Print and export** cover the whole thread (`components/feedback/thread-export.ts`
+  over `toExportModel`); Shift+C copies the selected turn only.
+- **Offline:** the outbox kind `turn` (see CONTRIBUTING), one waiting turn
+  per consultation, only on a sent first question with a finished latest
+  turn.
+- **BFF shapes:** `GET queries/{id}`, `GET queries/{id}/result`,
+  `GET queries/{id}/thread`, `POST queries`, `POST queries/{id}/turns`
+  (strict body, key required) and `POST clarifications/{id}/rating`;
+  nothing else under either.
+
 ### 4.6 Corrections need two clinicians
 
 ```mermaid

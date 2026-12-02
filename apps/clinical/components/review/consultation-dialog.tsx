@@ -3,6 +3,7 @@ import type { CorrectionOut } from "@/lib/api/contract";
 import { OriginalChip } from "../corrections/chips";
 import { Button } from "@mhai/ui/button";
 import { Dialog } from "@mhai/ui/dialog";
+import { readEarlierTurns, TURN_KIND_LABEL } from "@/lib/thread/read";
 
 const SEX = {
   female: "female",
@@ -31,6 +32,14 @@ export function ConsultationDialog({
   onClose(): void;
 }) {
   const q = c.consultation;
+  // Interactive consultations (core 1.51.0): the masked turns before the
+  // corrected one, so it is judged in the context it was given. Only this
+  // consultation's, as core sends them; anything malformed is left out.
+  const earlier = readEarlierTurns(q.earlier_turns, q.turn_no);
+  const laterTurn =
+    typeof q.turn_no === "number" &&
+    Number.isInteger(q.turn_no) &&
+    q.turn_no > 0;
   return (
     <Dialog open={open} onClose={onClose} title="The consultation">
       {open && (
@@ -39,7 +48,33 @@ export function ConsultationDialog({
             {mine ? "Your consultation, as you asked it." : "Read only."}
           </p>
           <div className="max-h-[60vh] overflow-auto text-[14px] [overflow-wrap:anywhere]">
-            <h3 className={H}>As asked</h3>
+            {earlier.length > 0 && (
+              <>
+                <h3 className={H}>Earlier in this consultation</h3>
+                <ol className="space-y-2 text-[13.5px]">
+                  {earlier.map((e) => (
+                    <li
+                      key={e.turnNo}
+                      className="rounded-[10px] bg-bg px-3 py-2"
+                    >
+                      <p className="text-[11.5px] font-semibold text-ink-3">
+                        {TURN_KIND_LABEL[e.kind]}
+                      </p>
+                      <p className="whitespace-pre-line text-ink-2">
+                        {e.maskedQuestion ?? "Not stored"}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+              </>
+            )}
+            <h3 className={H}>
+              {laterTurn
+                ? q.turn_kind === "clarification"
+                  ? "The corrected answer, after details were added"
+                  : "The corrected answer's follow-up"
+                : "As asked"}
+            </h3>
             <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-y-1.5 text-[13.5px]">
               <dt className="text-ink-3">Patient</dt>
               <dd>

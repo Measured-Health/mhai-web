@@ -12,8 +12,9 @@ import { OutboxIndicator } from "@/components/states/outbox-indicator";
 
 const createQuery = vi.fn();
 const sendFeedback = vi.fn();
+const createTurn = vi.fn();
 vi.mock("@/lib/api/client", () => ({
-  getClient: () => ({ createQuery, sendFeedback }),
+  getClient: () => ({ createQuery, sendFeedback, createTurn }),
 }));
 vi.mock("./crypto", async (orig) => {
   const real = await orig<typeof import("./crypto")>();
@@ -68,6 +69,7 @@ let onLine: ReturnType<typeof vi.spyOn>;
 beforeEach(async () => {
   createQuery.mockReset();
   sendFeedback.mockReset();
+  createTurn.mockReset();
   onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   await new Promise<void>((r) => {
     const req = indexedDB.deleteDatabase("mhai-outbox");
@@ -75,6 +77,101 @@ beforeEach(async () => {
   });
 });
 afterEach(() => vi.restoreAllMocks());
+
+describe("OutboxProvider: waiting turns (design §4.7)", () => {
+  const FOLLOW_UP = {
+    kind: "follow_up" as const,
+    question: "What if she is pregnant?",
+  };
+
+  it("refuses a turn on an unsent question, a busy thread or a second waiting turn", async () => {
+    const { result } = renderHook(use, { wrapper });
+    await act(async () => {
+      await expect(
+        result.current.box.queueTurn("local-1", FOLLOW_UP, true),
+      ).rejects.toMatchObject({ reason: "root_not_sent" });
+      await expect(
+        result.current.box.queueTurn("q-root", FOLLOW_UP, false),
+      ).rejects.toMatchObject({ reason: "busy" });
+      await result.current.box.queueTurn("q-root", FOLLOW_UP, true, "k-1");
+      await expect(
+        result.current.box.queueTurn("q-root", FOLLOW_UP, true),
+      ).rejects.toMatchObject({ reason: "one_waiting" });
+    });
+    await waitFor(() => expect(result.current.box.items).toHaveLength(1));
+  });
+
+  it("sends with its key once online, and counts it as sent for the thread", async () => {
+    createTurn.mockResolvedValue({
+      query_id: "t-1",
+      thread_id: "q-root",
+      turn_no: 1,
+      status: "queued",
+    });
+    const { result } = renderHook(use, { wrapper });
+    await act(async () => {
+      await result.current.box.queueTurn("q-root", FOLLOW_UP, true, "k-1");
+    });
+    onLine.mockReturnValue(true);
+    await act(async () => void window.dispatchEvent(new Event("online")));
+    await waitFor(() => expect(result.current.box.items).toHaveLength(0));
+    expect(createTurn).toHaveBeenCalledWith("q-root", FOLLOW_UP, {
+      idempotencyKey: "k-1",
+    });
+    expect(result.current.box.sentTurns["q-root"]).toBe(1);
+  });
+
+  it("waits and retries on 409 thread_busy", async () => {
+    createTurn
+      .mockRejectedValueOnce(new ApiError(409, "thread_busy"))
+      .mockResolvedValueOnce({
+        query_id: "t-1",
+        thread_id: "q-root",
+        turn_no: 1,
+        status: "queued",
+      });
+    const { result } = renderHook(use, { wrapper });
+    await act(
+      async () =>
+        void (await result.current.box.queueTurn("q-root", FOLLOW_UP, true)),
+    );
+    onLine.mockReturnValue(true);
+    act(() => result.current.box.syncNow());
+    await waitFor(() => expect(createTurn).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.box.syncing).toBe(false));
+    expect(result.current.box.items[0]?.status).toBe("waiting");
+    act(() => result.current.box.syncNow());
+    await waitFor(() => expect(result.current.box.items).toHaveLength(0));
+  });
+
+  it.each([
+    [new ApiError(409, "thread_closed"), "thread_closed"],
+    [new ApiError(409, "route_unsupported"), "thread_closed"],
+    [new ApiError(422, "clarification_mismatch"), "clarification_mismatch"],
+    [new ApiError(422, "validation_failed"), "rejected"],
+  ])(
+    "marks a turn refused with %s as failed (%s), and keeps it",
+    async (err, code) => {
+      createTurn.mockRejectedValue(err);
+      const { result } = renderHook(use, { wrapper });
+      await act(
+        async () =>
+          void (await result.current.box.queueTurn("q-root", FOLLOW_UP, true)),
+      );
+      onLine.mockReturnValue(true);
+      act(() => result.current.box.syncNow());
+      await waitFor(() =>
+        expect(result.current.box.items[0]?.status).toBe("failed"),
+      );
+      expect(result.current.box.items[0]?.error).toBe(code);
+      // A failed turn no longer blocks a new one on the same thread.
+      await act(async () => {
+        onLine.mockReturnValue(false);
+        await result.current.box.queueTurn("q-root", FOLLOW_UP, true);
+      });
+    },
+  );
+});
 
 describe("OutboxProvider", () => {
   it("queues offline, then syncs once online, in order, with each key", async () => {

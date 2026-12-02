@@ -1,19 +1,30 @@
 "use client";
 import { notFound, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PanelRight } from "lucide-react";
 import type { Activity, Stage } from "@/lib/api/contract";
 import { HighlightProvider } from "@/lib/highlight";
 import { useNow } from "@mhai/ui/hooks/use-now";
 import { useShortcuts } from "@/lib/hooks/use-shortcuts";
 import { useOutbox } from "@/lib/offline/outbox-context";
-import { useQueryStatus, useResult, useSubmitQuery } from "@/lib/queries";
+import {
+  useQueryStatus,
+  useResult,
+  useSubmitQuery,
+  useThread,
+} from "@/lib/queries";
 import { toResultView } from "@/lib/result-view";
 import { useSession } from "@/lib/session-store";
 import { EvidenceDock } from "../evidence/evidence-dock";
 import { YourQuestionPanel } from "../form/side-panels";
 import { ExportMenu, type ExportMenuHandle } from "../feedback/export-menu";
 import { FeedbackBar, type FeedbackBarHandle } from "../feedback/feedback-bar";
+import {
+  Composer,
+  TurnBlock,
+  TurnBody,
+  type TurnHandles,
+} from "../thread/thread-view";
 import { ProcessingView } from "../processing/processing-view";
 import { parseBody } from "../result/parse-body";
 import { ResultCard } from "../result/result-card";
@@ -58,13 +69,28 @@ export function ConsultationView({ id }: { id: string }) {
   const { get, update } = useSession();
   const item = get(id);
   // A question saved offline that has since reached the server.
-  const real = useOutbox().resolved[id];
+  const outbox = useOutbox();
+  const real = outbox.resolved[id];
+  // A follow-up that waited on this device reached the server.
+  const sentHere = outbox.sentTurns[id] ?? 0;
   const st = useQueryStatus(id);
-  const result = useResult(id, st.status === "completed");
+  // Core 1.51.0: a first question can end asking for details (no result).
+  const answered = st.status === "completed" && st.outcome === "answer";
+  const needsInfo = st.status === "completed" && st.outcome === "needs_info";
+  const result = useResult(id, answered);
+  // The consultation as a thread, once the first question is finished; 404
+  // (switched off) leaves today's single answer.
+  const th = useThread(
+    id,
+    st.status === "completed" && st.outcome !== "unknown",
+  );
+  const thread = th.thread;
   const resubmit = useSubmitQuery();
   const [panel, setPanel] = useState(true);
   const fbRef = useRef<FeedbackBarHandle>(null);
   const exRef = useRef<ExportMenuHandle>(null);
+  const handles: TurnHandles = useRef(new Map());
+  const [picked, setPicked] = useState<string | null>(null);
 
   const data = result.data;
   const view = useMemo(() => (data ? toResultView(data) : null), [data]);
@@ -72,12 +98,45 @@ export function ConsultationView({ id }: { id: string }) {
     () => (data ? parseBody(data.response_text, data.citations) : null),
     [data],
   );
-  const done = view !== null && parsed !== null;
+  // The turn whose evidence the dock shows: the one picked, else the latest
+  // answered turn, else the first question.
+  const answeredTurns = thread?.turns.filter((t) => t.outcome === "answer");
+  const selectedId =
+    (picked && answeredTurns?.some((t) => t.queryId === picked)
+      ? picked
+      : answeredTurns?.[answeredTurns.length - 1]?.queryId) ?? id;
+  const later = selectedId !== id;
+  const selResult = useResult(selectedId, later);
+  const selData = later ? selResult.data : data;
+  const selView = useMemo(
+    () => (selData ? toResultView(selData) : null),
+    [selData],
+  );
+  const rootDone = view !== null && parsed !== null;
+  const done = rootDone || (needsInfo && thread !== null);
   // A status call that gave up (405, 413, or 503 after its retries) is the
-  // failed view too; no code is ever shown.
+  // failed view too; no code is ever shown. So is an outcome this app
+  // doesn't know, and a request for details whose thread can't be read.
   const failed =
-    st.status === "failed" || st.stalled || Boolean(st.error) || result.isError;
+    st.status === "failed" ||
+    st.stalled ||
+    Boolean(st.error) ||
+    result.isError ||
+    st.outcome === "unknown" ||
+    (needsInfo && (th.failed || th.unavailable));
   const diagnosis = data?.diagnosis ?? undefined;
+  const refetchThread = th.refetch;
+  const onSettled = useCallback(() => void refetchThread(), [refetchThread]);
+  useEffect(() => {
+    if (sentHere > 0) void refetchThread();
+  }, [sentHere, refetchThread]);
+  const dockView = selView ?? view;
+  const handle = (k: "fb" | "ex") =>
+    later
+      ? handles.current.get(selectedId)?.[k]
+      : k === "fb"
+        ? fbRef.current
+        : exRef.current;
 
   useShortcuts(
     done
@@ -86,10 +145,14 @@ export function ConsultationView({ id }: { id: string }) {
           // A one-key sign-off on a Needs-review result is too easy to
           // trigger (and it prints): "Mark as reviewed" needs the button.
           a: () => {
-            if (view.kind !== "review") fbRef.current?.agree();
+            if (selView && selView.kind !== "review")
+              (handle("fb") as FeedbackBarHandle | null | undefined)?.agree();
           },
-          c: () => fbRef.current?.correct(),
-          "shift+c": () => exRef.current?.copy(),
+          c: () =>
+            (handle("fb") as FeedbackBarHandle | null | undefined)?.correct(),
+          // The selected turn only (design §4.6).
+          "shift+c": () =>
+            (handle("ex") as ExportMenuHandle | null | undefined)?.copy(),
           // Through the shell's guard: a correction being typed prompts first.
           "mod+p": () => navigate(`/print/${id}`),
         }
@@ -138,13 +201,14 @@ export function ConsultationView({ id }: { id: string }) {
         title={item.title}
         urgency={item.urgency}
         sub={
-          done
+          rootDone
             ? `Completed in ${view.seconds} s`
             : `Started ${new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
         }
         leading={<MenuButton />}
         actions={
-          done && (
+          done &&
+          dockView && (
             <button
               type="button"
               aria-pressed={panel}
@@ -159,7 +223,7 @@ export function ConsultationView({ id }: { id: string }) {
       />
       <div
         className={
-          (done && panel) || analysing
+          (done && dockView && panel) || analysing
             ? "grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_330px]"
             : "flex min-h-0 flex-1"
         }
@@ -179,25 +243,85 @@ export function ConsultationView({ id }: { id: string }) {
               onEdit={() => router.push(`/?edit=${id}`)}
             />
           ) : done ? (
-            <ResultCard
-              view={view}
-              parsed={parsed}
-              actions={
-                <FeedbackBar
-                  ref={fbRef}
-                  queryId={id}
-                  view={view}
-                  trailing={
-                    <ExportMenu
-                      ref={exRef}
-                      queryId={id}
-                      view={view}
-                      parsed={parsed}
-                    />
+            <>
+              {rootDone ? (
+                <div
+                  className={
+                    thread &&
+                    later === false &&
+                    (answeredTurns?.length ?? 0) > 1
+                      ? "rounded-[22px] ring-2 ring-mint/50"
+                      : undefined
                   }
-                />
-              }
-            />
+                >
+                  <ResultCard
+                    view={view}
+                    parsed={parsed}
+                    actions={
+                      <FeedbackBar
+                        ref={fbRef}
+                        queryId={id}
+                        view={view}
+                        trailing={
+                          <ExportMenu
+                            ref={exRef}
+                            queryId={id}
+                            view={view}
+                            parsed={parsed}
+                          />
+                        }
+                      />
+                    }
+                  />
+                  {thread && (answeredTurns?.length ?? 0) > 1 && (
+                    <div className="mx-auto mt-2 hidden max-w-[700px] justify-end lg:flex">
+                      <button
+                        type="button"
+                        aria-pressed={!later}
+                        onClick={() => setPicked(id)}
+                        className="min-h-9 rounded-full border border-line bg-white px-3.5 text-[13px] font-semibold text-ink-2"
+                      >
+                        {later ? "Show its evidence" : "Evidence shown"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                thread && (
+                  <TurnBody
+                    thread={thread}
+                    turn={thread.turns[0]!}
+                    rootId={id}
+                    handles={handles}
+                    onSettled={onSettled}
+                  />
+                )
+              )}
+              {thread?.turns.slice(1).map((t) => (
+                <TurnBlock
+                  key={t.queryId}
+                  thread={thread}
+                  turn={t}
+                  selected={t.queryId === selectedId && t.outcome === "answer"}
+                  onSelect={
+                    t.outcome === "answer"
+                      ? () => setPicked(t.queryId)
+                      : undefined
+                  }
+                >
+                  <TurnBody
+                    thread={thread}
+                    turn={t}
+                    rootId={id}
+                    handles={handles}
+                    onSettled={onSettled}
+                  />
+                </TurnBlock>
+              ))}
+              {thread && (
+                <Composer thread={thread} rootId={id} onSent={onSettled} />
+              )}
+            </>
           ) : st.status === "completed" ? (
             // Result is still being fetched (failure is handled above).
             <ResultSkeleton />
@@ -211,7 +335,7 @@ export function ConsultationView({ id }: { id: string }) {
             />
           )}
         </div>
-        {done && <EvidenceDock view={view} open={panel} />}
+        {done && dockView && <EvidenceDock view={dockView} open={panel} />}
         {analysing && <YourQuestionPanel query={item.query} />}
       </div>
     </HighlightProvider>

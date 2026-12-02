@@ -8,8 +8,17 @@ import { SessionProvider, useSession } from "@/lib/session-store";
 
 const notFound = vi.fn();
 vi.mock("next/navigation", () => ({ notFound: () => notFound() }));
+const getThread = vi.fn(async (): Promise<unknown> => {
+  // Interactive consultations switched off: the single answer, as before.
+  const { ApiError } = await import("@/lib/api/errors");
+  throw new ApiError(404, "not_found");
+});
 vi.mock("@/lib/api/client", () => ({
-  getClient: () => ({ getResult: async () => FIXTURES.high }),
+  getClient: () => ({
+    getResult: async (id: string) =>
+      id === "turn-1" ? FIXTURES.review : FIXTURES.high,
+    getThread,
+  }),
 }));
 import { PrintBody } from "./print-body";
 
@@ -60,6 +69,28 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("PrintBody", () => {
+  it("prints the whole consultation when it is a thread: each turn with its own banner", async () => {
+    const { wireThread, wireTurn } = await import("@/tests/thread");
+    getThread.mockResolvedValueOnce(
+      wireThread(
+        [
+          wireTurn(0, { query_id: "q1" }),
+          wireTurn(1, { question: "And if pregnant?", decision: "ESCALATE" }),
+        ],
+        { thread_id: "q1" },
+      ),
+    );
+    await ui();
+    expect(await screen.findByText("And if pregnant?")).toBeInTheDocument();
+    expect(screen.getByText("Asked after: answer 1")).toBeInTheDocument();
+    expect(
+      screen.getByText("Possible assessment · not verified"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(FIXTURES.high.diagnosis!, { exact: false }),
+    ).toBeInTheDocument();
+  });
+
   it("shows the not-found page for a consultation not in this session", async () => {
     await ui("gone");
     expect(notFound).toHaveBeenCalled();

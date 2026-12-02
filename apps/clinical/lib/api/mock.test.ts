@@ -9,6 +9,7 @@ import {
   MOCK_MERGED_PATIENT_ID,
 } from "./mock-alerts";
 import { isPatientId } from "../patient-link";
+import { readThread } from "../thread/read";
 
 const q = (text: string) => ({
   patient_data: { age: 54, sex: "male" as const, symptoms: ["x"] },
@@ -198,5 +199,64 @@ describe("getClient", () => {
         "function",
       );
     vi.unstubAllEnvs();
+  });
+
+  it("walks a consultation thread: a request for details, the answer, a follow-up", async () => {
+    let t = 0;
+    const c = createMockClient({ stepMs: 10, now: () => t });
+    const { query_id: root } = await c.createQuery(
+      q("amoxicillin dose for a child?"),
+    );
+    t = 15;
+    expect(await c.getStatus(root)).toMatchObject({
+      status: "completed",
+      outcome: "needs_info",
+    });
+    await expect(c.getResult(root)).rejects.toMatchObject({ status: 404 });
+    const th = readThread(await c.getThread(root))!;
+    expect(th.state).toBe("open");
+    const clar = th.turns[0]!.clarification!;
+    expect(clar.items!.map((i) => i.code)).toEqual([
+      "weight_kg",
+      "danger_signs_child",
+    ]);
+    await expect(
+      c.createTurn(root, {
+        kind: "clarification",
+        clarification_id: clar.id,
+        answers: { weight_kg: 12 },
+        unavailable: [],
+      }),
+    ).rejects.toMatchObject({ status: 422, code: "clarification_mismatch" });
+    const turn = await c.createTurn(root, {
+      kind: "clarification",
+      clarification_id: clar.id,
+      answers: { weight_kg: 12, danger_signs_child: ["none"] },
+      unavailable: [],
+    });
+    expect(turn.turn_no).toBe(1);
+    await expect(
+      c.createTurn(root, { kind: "follow_up", question: "And for 14 kg?" }),
+    ).rejects.toMatchObject({ status: 409, code: "thread_busy" });
+    t = 200;
+    const after = readThread(await c.getThread(root))!;
+    expect(after.turns[1]!.added.map((a) => a.text)).toEqual([
+      "12 kg",
+      "None of these",
+    ]);
+    expect(after.turns[1]!.outcome).toBe("answer");
+    expect(after.followUpsLeft).toBe(5);
+    await c.createTurn(root, {
+      kind: "follow_up",
+      question: "Is that safe with low potassium?",
+    });
+    t = 400;
+    const last = readThread(await c.getThread(root))!;
+    expect(last.turns[2]!.decision).toBe("ESCALATE");
+    expect(last.followUpsLeft).toBe(4);
+    await c.rateClarification(clar.id, "needed");
+    expect(
+      readThread(await c.getThread(root))!.turns[0]!.clarification!.rating,
+    ).toBe("needed");
   });
 });

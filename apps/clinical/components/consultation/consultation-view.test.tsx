@@ -53,6 +53,14 @@ vi.mock("@/lib/queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/queries")>()),
   useQueryStatus: () => status(),
   useResult: () => result(),
+  // Interactive consultations switched off (404): today's single answer.
+  useThread: () => ({
+    thread: null,
+    unavailable: true,
+    failed: false,
+    loading: false,
+    refetch: async () => {},
+  }),
 }));
 
 import { AppShell } from "../shell/app-shell";

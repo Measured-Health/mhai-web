@@ -8,6 +8,7 @@ import type {
   WriteOpts,
 } from "./contract";
 import { ApiError } from "./errors";
+import type { TurnCreated } from "./thread-contract";
 import { apiOk, apiRequest, keyHeader } from "./request";
 
 /** The real API, through this app's /api/v1 proxy (the token stays server-side). */
@@ -74,5 +75,10 @@ export function createLiveClient({
     withdrawCorrection: (c, opts) =>
       decide(`/corrections/${id(c)}/withdraw`, undefined, opts),
     getMyFeedbackStats: () => ok<FeedbackStatsOut>("/feedback/stats/mine"),
+    getThread: (q) => ok<unknown>(`/queries/${id(q)}/thread`),
+    createTurn: (root, t, opts) =>
+      ok<TurnCreated>(`/queries/${id(root)}/turns`, "POST", t, keyHeader(opts)),
+    rateClarification: (c, rating, opts) =>
+      decide(`/clarifications/${id(c)}/rating`, { rating }, opts),
   };
 }
