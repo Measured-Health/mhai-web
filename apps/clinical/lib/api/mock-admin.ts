@@ -8,8 +8,11 @@ import {
 } from "../auth/mock";
 import { EMAIL_RE } from "../email";
 import type { AdminClient, LinkAction, StaffAction } from "./admin";
+import { effectiveLimits, effectivePosition } from "./admin-schema";
 import {
-  loosensSignIn,
+  INTERACTIVE_LIMITS,
+  interactiveField,
+  needsStepUp,
   type ActivityEventOut,
   type ActivityType,
   type GuardedOut,
@@ -252,8 +255,43 @@ function seedSettings(): HospitalSettingsOut {
     limits: {
       review_overdue_hours: [1, 2, 4, 8, 24],
       idle_timeout_minutes: [5, 10, 15, 30, 60, 120],
+      // Core 1.51.0's choices (design §19.2).
+      interactive_follow_ups: [0, 1, 3, 5, 10],
+      interactive_clarify_rounds: [0, 1, 2, 3],
+      interactive_clarify_items: [1, 2, 3],
+      interactive_open_hours: [1, 4, 12, 24],
+      interactive_turns_per_hour: [10, 20, 30, 60],
     },
     version: 1,
+    // On by default (owner, 2 Dec 2026), at the design's limits; the sample
+    // has a platform ceiling on follow-ups, so 10 can't be chosen.
+    interactive: {
+      available: true,
+      position: "clarify_and_follow_ups",
+      effective_position: "clarify_and_follow_ups",
+      cloud_route: false,
+      limits: {
+        follow_ups: 5,
+        clarify_rounds: 2,
+        clarify_items: 3,
+        open_hours: 12,
+        turns_per_hour: 30,
+      },
+      effective: {
+        follow_ups: 5,
+        clarify_rounds: 2,
+        clarify_items: 3,
+        open_hours: 12,
+        turns_per_hour: 30,
+      },
+      ceilings: {
+        follow_ups: 5,
+        clarify_rounds: null,
+        clarify_items: null,
+        open_hours: null,
+        turns_per_hour: null,
+      },
+    },
   };
 }
 
@@ -992,12 +1030,66 @@ export function createMockAdmin({
             .reviewers_share_specialty !== false)
       )
         fail(422, "validation_failed");
+      // Core 1.51.0: each limit one of its choices, at most its ceiling.
+      const ic = settings.interactive;
+      for (const k of INTERACTIVE_LIMITS) {
+        const f = interactiveField(k);
+        const v = p[f];
+        if (v === undefined) continue;
+        const ceiling = ic?.ceilings[k] ?? null;
+        if (
+          !ic ||
+          !settings.limits[f]?.includes(v) ||
+          (ceiling !== null && v > ceiling)
+        )
+          fail(422, "validation_failed");
+      }
       if (p.version !== settings.version) fail(409, "conflict");
-      if (loosensSignIn(settings, p)) await checkCode(auth);
+      if (needsStepUp(settings, p)) await checkCode(auth);
       const { version: _v, ...changes } = p;
       void _v;
-      settings = { ...settings, ...changes, version: settings.version + 1 };
+      const next = { ...settings, version: settings.version + 1 };
+      for (const k of [
+        "review_overdue_hours",
+        "require_mfa_for_clinicians",
+        "idle_timeout_minutes",
+        "allow_trust_device",
+      ] as const)
+        if (changes[k] !== undefined) Object.assign(next, { [k]: changes[k] });
+      if (ic) {
+        const limits = { ...ic.limits };
+        for (const k of INTERACTIVE_LIMITS) {
+          const v = changes[interactiveField(k)];
+          if (v !== undefined) limits[k] = v;
+        }
+        next.interactive = {
+          ...ic,
+          limits,
+          effective: effectiveLimits(limits, ic.ceilings),
+        };
+      }
+      settings = next;
       await log("admin", "settings_changed");
+      return copy(settings);
+    },
+
+    // Core 1.51.0: off at once, no code; only Measured Health turns it on.
+    async switchOffInteractive() {
+      await wait();
+      const ic = settings.interactive;
+      if (!ic) fail(404, "not_found");
+      if (ic!.position !== "off") {
+        settings = {
+          ...settings,
+          interactive: {
+            ...ic!,
+            position: "off",
+            effective_position: effectivePosition("off", ic!.cloud_route),
+            available: false,
+          },
+        };
+        await log("admin", "settings_changed");
+      }
       return copy(settings);
     },
 

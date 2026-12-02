@@ -179,6 +179,8 @@ const SHAPES: [Method, string][] = [
   ["POST", "platform/hospitals/{id}/sso/test"],
   ["GET", "platform/hospitals/{id}/model-policy"],
   ["PUT", "platform/hospitals/{id}/model-policy"],
+  ["GET", "platform/hospitals/{id}/interactive"],
+  ["PUT", "platform/hospitals/{id}/interactive"],
   ["GET", "platform/hospitals/{id}/emr-rule-set"],
   ["PUT", "platform/hospitals/{id}/emr-rule-set"],
   ["POST", "platform/hospitals/{id}/invites"],
@@ -257,6 +259,9 @@ const VALID: Record<string, { query?: string; body?: string }> = {
   },
   "PUT platform/hospitals/{id}/model-policy": {
     body: '{"cloud_provider":"gemini","agreement_ref":"DPA-2026-0107","monthly_token_budget":5,"mfa_code":"123456"}',
+  },
+  "PUT platform/hospitals/{id}/interactive": {
+    body: '{"position":"shadow","limits":{"follow_ups":3},"settings_version":2,"ceilings":{"open_hours":null},"mfa_code":"123456"}',
   },
   "PUT platform/hospitals/{id}/emr-rule-set": {
     body: '{"version":"0-synthetic","sha256":"5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e","mfa_code":"123456"}',
@@ -822,6 +827,82 @@ describe("platform API proxy", () => {
       {
         body: '{"version":"0-synthetic","sha256":"5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e","mfa_code":"123456"}',
       },
+    );
+    expect(write.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("interactive consultations: the write is checked strictly before upstream", async () => {
+    await session();
+    const put = (body: string) =>
+      call("PUT", ["platform", "hospitals", "h1", "interactive"], { body });
+    fetchMock.mockImplementation(async () => Response.json({}));
+    // Lowering needs no code; core decides whether one is needed.
+    for (const ok of [
+      '{"position":"off"}',
+      '{"ceilings":{"follow_ups":3,"turns_per_hour":null}}',
+      '{"limits":{"clarify_rounds":0},"settings_version":4}',
+      '{"position":"clarify","backup_code":"abcd-efgh"}',
+    ])
+      expect((await put(ok)).status, ok).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    fetchMock.mockClear();
+    for (const bad of [
+      "{}",
+      '{"position":"on"}',
+      '{"limits":{"follow_ups":4},"settings_version":1}',
+      '{"limits":{"follow_ups":3}}',
+      '{"limits":{"follow_ups":null},"settings_version":1}',
+      '{"ceilings":{"follow_ups":2}}',
+      '{"ceilings":{"other":3}}',
+      '{"position":"off","hospital_id":"h2"}',
+      '{"ceilings":{}}',
+    ]) {
+      const res = await put(bad);
+      expect(res.status, bad).toBe(422);
+      expect(await res.json()).toEqual({ code: "validation_failed" });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("interactive consultations: route_unsupported and conflict reach the app as their codes only", async () => {
+    await session();
+    for (const [status, code] of [
+      [409, "route_unsupported"],
+      [409, "conflict"],
+      [403, "mfa_required"],
+    ] as const) {
+      fetchMock.mockResolvedValueOnce(
+        Response.json(
+          { code, detail: "hospital route is cloud: anthropic" },
+          { status },
+        ),
+      );
+      const res = await call(
+        "PUT",
+        ["platform", "hospitals", "h1", "interactive"],
+        { body: '{"position":"clarify"}' },
+      );
+      expect(res.status).toBe(status);
+      expect(await res.json()).toEqual({ code });
+    }
+  });
+
+  it("interactive consultations: an auditor reads them, but a PUT never goes upstream", async () => {
+    await session({ roles: ["auditor"] });
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
+    const read = await call("GET", [
+      "platform",
+      "hospitals",
+      "h1",
+      "interactive",
+    ]);
+    expect(read.status).toBe(200);
+    fetchMock.mockClear();
+    const write = await call(
+      "PUT",
+      ["platform", "hospitals", "h1", "interactive"],
+      { body: '{"position":"off"}' },
     );
     expect(write.status).toBe(403);
     expect(fetchMock).not.toHaveBeenCalled();

@@ -52,6 +52,7 @@ import {
   modelPolicyMock,
   type ModelPolicyMockOptions,
 } from "./mock-model-policy";
+import { interactiveMock } from "./mock-interactive";
 import {
   emrRuleSetMock,
   type EmrRuleSetMockOptions,
@@ -1231,6 +1232,7 @@ export function createMockPlatform({
     ...createClearanceMock(core, { clearances }),
     ...analysisMock(core, { analysis }),
     ...modelPolicyMock(core, { cloudProviders, ownModelAllowed }),
+    ...interactiveMock(core),
     ...emrRuleSetMock(core, { emrEnabled }),
   };
 }

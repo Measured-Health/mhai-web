@@ -100,6 +100,53 @@ queries/{id}/turns` (body checked strictly, Idempotency-Key required)
     reasons `patient_unavailable` and `details_changed`; an unknown reason
     still reads as closed.
 
+- **Interactive consultations: the limits in hospital Settings and on the
+  platform's hospital page (needs mhai-multiagent #339, core OpenAPI 1.51.0;
+  works unchanged against older cores, which send none of it).** Owner
+  decisions of 2 Dec 2026: interactive consultations (follow-up questions,
+  and MHAI asking for missing details) are **on by default** for every
+  hospital; the limits are set **per hospital**, by the hospital admin (in
+  Settings, beside "Sign out after inactivity") and by platform admins (the
+  hospital's page), shaped like the idle timeout: core serves the allowed
+  choices, defaults 5 follow-ups, 2 rounds of asking for details, 3 details
+  a round, 12 hours open and 30 questions per clinician per hour. Platform
+  admins also set a **ceiling** per limit that the hospital admin can't
+  exceed; a hospital admin **raising** a limit needs step-up (as a longer
+  idle timeout does), lowering is immediate. **Switching off is one step and
+  immediate**: a hospital admin can switch their hospital off with no code,
+  but only a platform admin switches it back on or changes the position
+  (off / trial / asking for details / asking for details and follow-ups).
+  Every change is audited server-side.
+  - Clinical app, hospital admin Settings: a "Follow-up questions" section
+    with the status (On, Off or Limited, and why: switched off, a trial, no
+    follow-ups, or a cloud route capping it), the five limits as selects from
+    core's choices with those above the ceiling disabled and marked "above
+    Measured Health's limit", saved with the rest of the form through
+    `PATCH /hospital/settings` (the step-up dialog when any limit is raised;
+    core's 403 `mfa_required` on a save sent without a code opens it; a 422
+    says a limit is above Measured Health's and reloads), and "Switch off"
+    with a confirm and no code (`POST /hospital/settings/interactive/off`,
+    a new exact BFF shape, POST only).
+  - Platform app, the hospital page: a "Follow-up questions" section with
+    the position, each limit (the hospital's choice, the ceiling, what's in
+    force), and a form for the position, the five limits and the five
+    ceilings ("No ceiling"). It says before saving whether a code is needed;
+    only a raise opens the step-up dialog (a 403 `mfa_required` opens it
+    too). `route_unsupported` and `conflict` have their own messages; a core
+    without the route shows "Not available yet". Auditors read it.
+    New exact shapes `GET`/`PUT platform/hospitals/{id}/interactive`, the
+    PUT body checked strictly in the BFF (choices only, limits only with the
+    settings version).
+  - Readers are strict and fail closed: `SETTINGS_SCHEMA` takes core 1.51.0's
+    `interactive` and the five choice lists all together or none of them
+    (an older core), and refuses parts that disagree (a position in force that
+    isn't the stored one capped by the route, available while off, a limit in
+    force that isn't the lower of the choice and the ceiling, a value that
+    isn't one of its choices); `readHospitalInteractive` does the same for the
+    platform reply and refuses another hospital's.
+  - Not done here: Activity and the audit log have no words of their own for
+    core's `hospital.interactive_changed` yet (a follow-up once core lists it).
+
 - **Live progress while a clinician waits for an answer (needs mhai-multiagent
   OpenAPI 1.50.0; works unchanged against older cores).** Under "Analysing
   your question" the clinical app now says what is happening, in plain words:

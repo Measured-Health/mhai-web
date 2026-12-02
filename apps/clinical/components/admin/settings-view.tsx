@@ -2,13 +2,22 @@
 import { CheckCircle2, CircleAlert, Link2Off } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import {
+  INTERACTIVE_LIMITS,
+  interactiveField,
   loosensSignIn,
+  needsStepUp,
   type HospitalSettingsOut,
+  type InteractiveField,
   type SettingsEditable,
   type SettingsPatchIn,
   type SsoStatus,
 } from "@/lib/api/admin-contract";
-import { useHospitalSettings, useUpdateSettings } from "@/lib/admin-queries";
+import {
+  isMfaRequired,
+  useHospitalSettings,
+  useUpdateSettings,
+} from "@/lib/admin-queries";
+import { ApiError } from "@/lib/api/errors";
 import { NOT_AVAILABLE, adminError, type AdminError } from "@/lib/admin/errors";
 import { useOnline } from "@mhai/ui/hooks/use-online";
 import { UnsavedGuard } from "../states/unsaved-guard";
@@ -19,9 +28,15 @@ import { Skeleton } from "@mhai/ui/skeleton";
 import { Switch } from "@mhai/ui/switch";
 import { useToast } from "@mhai/ui/toast";
 import { AdminFrame } from "./admin-frame";
+import {
+  IC_TITLE,
+  InteractiveSection,
+  interactiveOf,
+} from "./interactive-settings";
 import { StepUpDialog } from "./step-up-fields";
 
-type Changes = Partial<SettingsEditable>;
+type Changes = Partial<SettingsEditable> &
+  Partial<Record<InteractiveField, number>>;
 const KEYS: readonly (keyof SettingsEditable)[] = [
   "review_overdue_hours",
   "require_mfa_for_clinicians",
@@ -39,6 +54,15 @@ export function settingsPatch(
     const v = changes[k];
     if (v !== undefined && v !== data[k]) Object.assign(p, { [k]: v });
   }
+  // The interactive consultation limits (core 1.51.0), against the
+  // hospital's saved choices.
+  const ic = data.interactive;
+  if (ic)
+    for (const k of INTERACTIVE_LIMITS) {
+      const f = interactiveField(k);
+      const v = changes[f];
+      if (v !== undefined && v !== ic.limits[k]) p[f] = v;
+    }
   return Object.keys(p).length > 1 ? p : null;
 }
 
@@ -91,6 +115,16 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 const select =
   "min-h-11 rounded-xl border border-lilac-2 bg-white px-3 text-[14px] focus-visible:outline-2 focus-visible:outline-mint-deep";
 
+/** Whether a patch changes only the interactive consultation limits. */
+const onlyInteractive = (p: SettingsPatchIn) =>
+  Object.keys(p).every((k) => k === "version" || k.startsWith("interactive_"));
+
+/** A refusal of a limit above Measured Health's (lowered meanwhile). */
+const ABOVE_LIMIT: [string, string] = [
+  "A limit is above what Measured Health allows",
+  "Measured Health may have lowered it just now. We've loaded the latest limits; check them and save again.",
+];
+
 /** Hospital settings (hospital-admin.html tab 4). */
 export function SettingsView() {
   const q = useHospitalSettings();
@@ -138,6 +172,14 @@ export function SettingsView() {
   const data = q.data;
   const value = <K extends keyof SettingsEditable>(k: K): SettingsEditable[K] =>
     (changes[k] ?? data[k]) as SettingsEditable[K];
+  const icValue = (f: InteractiveField): number => {
+    const k = INTERACTIVE_LIMITS.find((l) => interactiveField(l) === f)!;
+    return changes[f] ?? data.interactive?.limits[k] ?? 0;
+  };
+  const setIc = (f: InteractiveField, v: number) => {
+    setError(null);
+    setChanges((c) => ({ ...c, [f]: v }));
+  };
   const set = <K extends keyof SettingsEditable>(
     k: K,
     v: SettingsEditable[K],
@@ -148,16 +190,30 @@ export function SettingsView() {
   const patch = settingsPatch(data, changes);
   const sso = SSO[data.sso.status];
 
-  // Two-step for clinicians off, trusted devices on or a longer timeout:
-  // core asks for the admin's code (step-up).
-  const loosens = patch !== null && loosensSignIn(data, patch);
+  // Two-step for clinicians off, trusted devices on, a longer timeout or a
+  // higher interactive limit: core asks for the admin's code (step-up).
+  const loosens = patch !== null && needsStepUp(data, patch);
+  const signIn = patch !== null && loosensSignIn(data, patch);
   const saved = () => {
+    const icOnly = patch !== null && onlyInteractive(patch);
     setChanges({});
     toast.show({
       title: "Settings saved",
-      body: "They apply at each person's next sign-in.",
+      body: icOnly
+        ? "They apply from the next question."
+        : "They apply at each person's next sign-in.",
       tone: "ok",
     });
+  };
+  /** A refusal in plain words: a limit above the ceiling says so. */
+  const explain = (e: unknown): AdminError => {
+    const base = adminError(e);
+    return e instanceof ApiError &&
+      e.code === "validation_failed" &&
+      patch !== null &&
+      INTERACTIVE_LIMITS.some((k) => interactiveField(k) in patch)
+      ? { ...base, title: ABOVE_LIMIT[0], body: ABOVE_LIMIT[1] }
+      : base;
   };
   const refused = (e: AdminError) =>
     // Their values load underneath; yours stay on top (R7).
@@ -177,7 +233,18 @@ export function SettingsView() {
     if (loosens) return setConfirming(true);
     save.mutate(
       { p: patch, auth: null },
-      { onSuccess: saved, onError: (e) => refused(adminError(e)) },
+      {
+        onSuccess: saved,
+        onError: (e) => {
+          // Core counts it as a loosening after all (a limit saved meanwhile
+          // was lower): ask for the code, as for any raise.
+          if (isMfaRequired(e)) {
+            save.reset();
+            return setConfirming(true);
+          }
+          refused(explain(e));
+        },
+      },
     );
   }
 
@@ -257,6 +324,17 @@ export function SettingsView() {
           </Setting>
         </Section>
 
+        {interactiveOf(data) && (
+          <Section title={IC_TITLE}>
+            <InteractiveSection
+              data={data}
+              value={icValue}
+              set={setIc}
+              online={online}
+            />
+          </Section>
+        )}
+
         <Section title="Sign-in">
           <Setting
             title="Hospital single sign-on"
@@ -326,13 +404,18 @@ export function SettingsView() {
       </div>
       {confirming && patch && (
         <StepUpDialog
-          title="Save settings that loosen sign-in?"
+          title={
+            signIn
+              ? "Save settings that loosen sign-in?"
+              : "Save higher limits?"
+          }
           keepLabel="Cancel"
           confirmLabel="Save changes"
           confirmVariant="primary"
           blockedTitle="Turn on two-step verification in Profile & security to change these settings."
           offline={!online}
           send={(auth) => save.mutateAsync({ p: patch, auth })}
+          explain={explain}
           reset={save.reset}
           onKeep={() => setConfirming(false)}
           onDone={() => {
@@ -344,10 +427,17 @@ export function SettingsView() {
             refused(e);
           }}
         >
-          <p>
-            These changes make signing in easier, so they need your two-step
-            code. They apply at each person&apos;s next sign-in.
-          </p>
+          {signIn ? (
+            <p>
+              These changes make signing in easier, so they need your two-step
+              code. They apply at each person&apos;s next sign-in.
+            </p>
+          ) : (
+            <p>
+              Raising a limit on follow-up questions needs your two-step code.
+              It applies from the next question.
+            </p>
+          )}
         </StepUpDialog>
       )}
       <UnsavedGuard

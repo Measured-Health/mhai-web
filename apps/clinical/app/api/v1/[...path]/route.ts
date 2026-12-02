@@ -83,6 +83,10 @@ function hospitalShape(method: string, path: string[]): boolean {
       STAFF_ACTIONS.has(action ?? "")
     );
   }
+  // Switching follow-up and clarifying questions off (core 1.51.0): one
+  // POST, no code. Nothing else under settings.
+  if (area === "settings" && n === 4)
+    return method === "POST" && id === "interactive" && action === "off";
   // Alert settings (Plan 13): one section per PATCH, no two-step code (D8).
   if (area === "settings" || area === "alert-settings")
     return n === 2 && (method === "GET" || method === "PATCH");

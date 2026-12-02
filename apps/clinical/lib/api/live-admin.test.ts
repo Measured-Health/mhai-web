@@ -46,6 +46,19 @@ describe("live admin client (core 1.33.0)", () => {
     expect(call()[1].body).toBeUndefined();
   });
 
+  it("switches interactive consultations off with one POST and no code", async () => {
+    const settings = await sample.getSettings();
+    json(settings);
+    await expect(
+      client().switchOffInteractive({ idempotencyKey: "k-off-1" }),
+    ).resolves.toEqual(settings);
+    expect(call()[0]).toBe("/api/v1/hospital/settings/interactive/off");
+    expect(call()[1].method).toBe("POST");
+    expect(JSON.parse(String(call()[1].body))).toEqual({});
+    json({ ...settings, interactive: { ...settings.interactive, extra: 1 } });
+    await expect(client().switchOffInteractive()).rejects.toEqual(bad);
+  });
+
   it("returns what core sent when it matches the contract", async () => {
     json([staff]);
     await expect(client().listStaff()).resolves.toEqual([staff]);
