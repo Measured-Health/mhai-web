@@ -3050,6 +3050,22 @@ describe("interactive consultations (core 1.51.0): exact shapes, checked bodies"
           .status,
       ).toBe(422);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(
+      (fetchMock.mock.calls[0] as [string, RequestInit])[1].headers,
+    ).toMatchObject({ "Idempotency-Key": "k-turn-1" });
+  });
+
+  it("never sends a rating without a valid idempotency key", async () => {
+    await session();
+    for (const key of [null, "bad key!", "x".repeat(65)]) {
+      const res = await POST(
+        keyed({ rating: "needed" }, key),
+        ctx("clarifications", CLAR_ID, "rating"),
+      );
+      expect(res.status).toBe(422);
+      expect(await res.json()).toEqual({ code: "invalid" });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("keeps the problem code only on a refused turn", async () => {

@@ -79,6 +79,26 @@ queries/{id}/turns` (body checked strictly, Idempotency-Key required)
     under it). Refusals keep the problem code only.
   - The mock client walks the same flow: a dose question asks for weight
     and danger signs; "potassium" or "bleeding" escalates.
+  - Review fixes: later turns never go missing silently. The thread reader
+    marks a thread with an unreadable turn or a gap in its numbers as
+    incomplete, and the session remembers the highest turn it knows of (a
+    sent turn's `turn_no`, an earlier read, `GET queries/{id}`'s `turn_no`
+    and `thread_id`); when a known turn isn't on screen the result screen
+    says "This consultation has later questions that couldn't be loaded"
+    (with Try again, and no follow-up box), and print refuses rather than
+    print part of the consultation. The outbox retries a waiting turn on
+    409 `conflict` as on `thread_busy`, checks and adds a turn under one
+    lock (Web Locks across tabs, a queue within the tab) and never sends a
+    second waiting turn of a thread; the details form is locked while a
+    turn of its consultation waits on the device. The details form lists
+    its problems in one summary alert, marks every control `aria-invalid`
+    and points it at its message, and moves the focus (first field to fix,
+    the summary on a refusal or reload, the status line once sent). The
+    BFF requires an Idempotency-Key on `POST clarifications/{id}/rating`.
+    Core's later review changes: 409 `clarification_pending` (the follow-up
+    box stays disabled while a request for details is open) and the closed
+    reasons `patient_unavailable` and `details_changed`; an unknown reason
+    still reads as closed.
 
 - **Live progress while a clinician waits for an answer (needs mhai-multiagent
   OpenAPI 1.50.0; works unchanged against older cores).** Under "Analysing

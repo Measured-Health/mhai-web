@@ -1,7 +1,7 @@
 "use client";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ClipboardList } from "lucide-react";
-import { Banner } from "@mhai/ui/banner";
 import { Button } from "@mhai/ui/button";
 import {
   buildClarificationTurn,
@@ -18,16 +18,31 @@ const BOX =
   "min-h-11 rounded-[10px] border border-line bg-white px-3 text-[14px] focus-visible:outline-2 focus-visible:outline-mint-deep aria-[invalid=true]:border-bad";
 const LABEL = "text-[13px] text-ink-2";
 
+/** What happened to the last Submit details, as the card shows it. */
+export type ClarifySent = "sent" | "queued_here" | null;
+
+export const WAITING_HERE_TEXT =
+  "Your details are saved on this device and will be sent when the connection allows.";
+export const SENT_TEXT = "Details sent. MHAI is answering with them.";
+
 /**
  * A request for details (design §4.3): our own catalogue wording, one item
  * per requested code, each with "Not available". Never a confidence level,
  * an answer area, evidence, or anything a model wrote.
+ *
+ * Problems are listed once, in one summary alert; each field carries
+ * `aria-invalid` and points at its own message. After Submit details the
+ * focus goes to the first field to fix, to the summary when the server
+ * refused (or the consultation was reloaded), and to the status line once
+ * the details are sent or saved on this device.
  */
 export function ClarifyCard({
   clarification,
   canAnswer,
   sending,
   sendError,
+  sent = null,
+  waitingHere = false,
   onSubmit,
   onRate,
   rating,
@@ -38,13 +53,20 @@ export function ClarifyCard({
   sending: boolean;
   /** Plain words when the last Submit details wasn't accepted. */
   sendError: string | null;
+  /** The last Submit details reached the server, or waits on this device. */
+  sent?: ClarifySent;
+  /** A turn of this consultation waits in the outbox: nothing more can be sent. */
+  waitingHere?: boolean;
   onSubmit(turn: TurnCreateIn): void;
   onRate(rating: "needed" | "not_needed"): void;
   rating: { pending: boolean; failed: boolean };
 }) {
+  const formId = useId();
   const items = clarification?.items ?? null;
   const [states, setStates] = useState<Record<string, ItemState>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const summaryRef = useRef<HTMLDivElement>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
   const set = (item: ClarItem, p: Partial<ItemState>) => {
     setStates((s) => ({
       ...s,
@@ -57,6 +79,26 @@ export function ClarifyCard({
     });
   };
   const answered = clarification?.answered === true;
+  const locked = !canAnswer || answered || sending || waitingHere;
+  const problems = (items ?? []).filter((i) => errors[i.code]);
+  const errId = (code: string) => `${formId}-${code}-err`;
+
+  // A refusal from the server (including "reloaded: answer again"): the
+  // summary takes the focus, on this render or the first after a reload.
+  useEffect(() => {
+    if (sendError) summaryRef.current?.focus();
+  }, [sendError]);
+  // Sent, or saved on this device: the status line takes the focus.
+  const statusText =
+    waitingHere || sent === "queued_here"
+      ? WAITING_HERE_TEXT
+      : sent === "sent"
+        ? SENT_TEXT
+        : null;
+  useEffect(() => {
+    if (sent) statusRef.current?.focus();
+  }, [sent]);
+
   return (
     <section
       aria-label={CLARIFY_TITLE}
@@ -80,23 +122,58 @@ export function ClarifyCard({
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            if (!clarification || !canAnswer || sending) return;
+            if (!clarification || locked) return;
             const r = buildClarificationTurn(clarification.id, items, states);
             if (!r.ok) {
-              setErrors(r.errors);
-              // The first item to fix takes the focus.
+              // Rendered now, so the invalid fields can take the focus.
+              flushSync(() => setErrors(r.errors));
+              // The first item to fix takes the focus; the summary lists all.
               const first = items.find((i) => r.errors[i.code]);
-              if (first)
-                document
-                  .querySelector<HTMLElement>(
-                    `[data-clarify="${first.code}"] input:not([disabled]), [data-clarify="${first.code}"] select`,
-                  )
-                  ?.focus();
+              const el =
+                first &&
+                document.querySelector<HTMLElement>(
+                  `[data-clarify="${first.code}"] [aria-invalid="true"]:not([disabled])`,
+                );
+              if (el) el.focus();
+              else summaryRef.current?.focus();
               return;
             }
+            setErrors({});
             onSubmit(r.turn);
           }}
         >
+          <div
+            ref={summaryRef}
+            role="alert"
+            tabIndex={-1}
+            aria-label={
+              problems.length > 0 || sendError ? "Details not sent" : undefined
+            }
+            className="outline-none focus-visible:outline-2 focus-visible:outline-mint-deep"
+          >
+            {(problems.length > 0 || sendError) && (
+              <div className="mt-4 rounded-2xl border border-bad-line bg-bad-wash px-4 py-3.5 text-[13.5px] text-bad-deep">
+                <b className="block text-sm">Details not sent</b>
+                {sendError && <p>{sendError}</p>}
+                {problems.length > 0 && (
+                  <>
+                    <p>
+                      {problems.length === 1
+                        ? "Check 1 item:"
+                        : `Check ${problems.length} items:`}
+                    </p>
+                    <ul className="mt-1 list-disc pl-5">
+                      {problems.map((i) => (
+                        <li key={i.code}>
+                          {i.label}: {errors[i.code]}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
           <ul className="mt-4 space-y-5">
             {items.map((item) => (
               <ClarifyItem
@@ -104,23 +181,27 @@ export function ClarifyCard({
                 item={item}
                 state={states[item.code] ?? emptyItem(item.input)}
                 error={errors[item.code] ?? null}
-                disabled={!canAnswer || answered || sending}
+                errId={errId(item.code)}
+                disabled={locked}
                 onChange={(p) => set(item, p)}
               />
             ))}
           </ul>
-          {sendError && (
-            <div className="mt-4">
-              <Banner tone="bad" title="Details not sent">
-                {sendError}
-              </Banner>
-            </div>
+          {statusText && !answered && (
+            <p
+              ref={statusRef}
+              role="status"
+              tabIndex={-1}
+              className="mt-5 text-[13px] text-ink-2 outline-none focus-visible:outline-2 focus-visible:outline-mint-deep"
+            >
+              {statusText}
+            </p>
           )}
           {answered ? (
             <p className="mt-5 text-[13px] text-ink-3">
               Details sent. MHAI used them for the answer below.
             </p>
-          ) : canAnswer ? (
+          ) : statusText ? null : canAnswer ? (
             <div className="mt-5 flex flex-wrap items-center gap-3">
               <Button type="submit" disabled={sending}>
                 {sending ? "Sending…" : "Submit details"}
@@ -172,19 +253,25 @@ function ClarifyItem({
   item,
   state,
   error,
+  errId,
   disabled,
   onChange,
 }: {
   item: ClarItem;
   state: ItemState;
   error: string | null;
+  errId: string;
   disabled: boolean;
   onChange(p: Partial<ItemState>): void;
 }) {
   const id = useId();
   const off = disabled || state.unavailable;
-  const errId = `${id}-err`;
   const described = error ? `${id}-why ${errId}` : `${id}-why`;
+  // Every control of an item with a problem says so, and points at it.
+  const invalid = {
+    "aria-invalid": error ? true : undefined,
+    "aria-describedby": described,
+  } as const;
   const value = (k: string, v: string) =>
     onChange({ values: { ...state.values, [k]: v } });
   const input = item.input;
@@ -207,8 +294,7 @@ function ClarifyItem({
               className={`${BOX} w-32`}
               value={state.values.value ?? ""}
               disabled={off}
-              aria-invalid={error ? true : undefined}
-              aria-describedby={described}
+              {...invalid}
               onChange={(e) => value("value", e.target.value)}
             />
             {input.unit && <span className={LABEL}>{input.unit}</span>}
@@ -225,8 +311,7 @@ function ClarifyItem({
                 className={`${BOX} w-28`}
                 value={state.values.value ?? ""}
                 disabled={off}
-                aria-invalid={error ? true : undefined}
-                aria-describedby={described}
+                {...invalid}
                 onChange={(e) => value("value", e.target.value)}
               />
             </label>
@@ -236,6 +321,7 @@ function ClarifyItem({
                 className={BOX}
                 value={state.values.unit ?? ""}
                 disabled={off}
+                {...invalid}
                 onChange={(e) => value("unit", e.target.value)}
               >
                 {input.units.length > 1 && <option value="">Unit…</option>}
@@ -258,6 +344,7 @@ function ClarifyItem({
                   value={c.value}
                   checked={state.values.value === c.value}
                   disabled={off}
+                  {...invalid}
                   onChange={() => value("value", c.value)}
                 />
                 <span className="text-[14px]">{c.label}</span>
@@ -278,6 +365,7 @@ function ClarifyItem({
                   className={`${BOX} w-24`}
                   value={state.values[input.extra.key] ?? ""}
                   disabled={off}
+                  {...invalid}
                   onChange={(e) => value(input.extra!.key, e.target.value)}
                 />
               </label>
@@ -297,6 +385,7 @@ function ClarifyItem({
                     type="checkbox"
                     checked={state.ticked.includes(c.value)}
                     disabled={off}
+                    {...invalid}
                     onChange={(e) => {
                       // "None of these" stands alone; a sign clears it.
                       const t = e.target.checked
@@ -336,7 +425,7 @@ function ClarifyItem({
                     className={BOX}
                     value={state.values[f.key] ?? ""}
                     disabled={off}
-                    aria-invalid={error ? true : undefined}
+                    {...invalid}
                     onChange={(e) => value(f.key, e.target.value)}
                   />
                 ) : (
@@ -344,6 +433,7 @@ function ClarifyItem({
                     className={BOX}
                     value={state.values[f.key] ?? ""}
                     disabled={off}
+                    {...invalid}
                     onChange={(e) => value(f.key, e.target.value)}
                   >
                     <option value="">Not given</option>
@@ -367,12 +457,13 @@ function ClarifyItem({
           <input
             type="checkbox"
             checked={state.unavailable}
+            {...invalid}
             onChange={(e) => onChange({ unavailable: e.target.checked })}
           />
           Not available
         </label>
         {error && (
-          <p id={errId} role="alert" className="mt-1 text-[12.5px] text-bad">
+          <p id={errId} className="mt-1 text-[12.5px] text-bad">
             {error}
           </p>
         )}

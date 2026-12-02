@@ -623,12 +623,14 @@ async function handle(req: Request, ctx: RouteContext<"/api/v1/[...path]">) {
   // An aggregate read's query, checked before anything goes upstream.
   const queryProblem = analysisQueryProblem(req, path);
   if (queryProblem) return json(422, { code: queryProblem });
-  // A named list records a view, and a turn starts a pipeline run: never
-  // sent upstream without a valid key.
+  // A named list records a view, a turn starts a pipeline run and a rating
+  // is audited: never sent upstream without a valid key.
   const key = req.headers.get("idempotency-key");
   if (
     req.method === "POST" &&
-    (path[0] === "analysis" || isTurn(req.method, path)) &&
+    (path[0] === "analysis" ||
+      isTurn(req.method, path) ||
+      isRating(req.method, path)) &&
     !(key && IDEMPOTENCY_KEY.test(key))
   )
     return json(422, { code: "invalid" });

@@ -261,9 +261,21 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
       do {
         again.current = false;
         const list = await box.list(w.owner);
+        // At most one waiting turn per consultation is ever sent: a second
+        // one (two tabs racing on a browser without Web Locks) would be
+        // asked without seeing the first one's answer. It is kept, marked
+        // as not sent, for the clinician to delete.
+        const turnRoots = new Set<string>();
         for (const item of list) {
           if (stale() || !navigator.onLine) return;
           if (item.status === "failed") continue;
+          if (item.kind === "turn") {
+            if (turnRoots.has(item.payload.rootId)) {
+              await box.markFailed(item.id, "rejected");
+              continue;
+            }
+            turnRoots.add(item.payload.rootId);
+          }
           try {
             if (item.kind === "query") {
               const { q, localId } = item.payload;
@@ -289,10 +301,11 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
               );
             } else if (item.kind === "turn") {
               const { rootId, turn } = item.payload;
-              await getClient().createTurn(rootId, turn, {
+              const created = await getClient().createTurn(rootId, turn, {
                 idempotencyKey: item.idempotencyKey,
               });
               if (stale()) return;
+              session.noteTurn(rootId, created?.turn_no);
               await box.remove(item.id);
               if (stale()) return;
               setMine((m) =>
@@ -331,9 +344,10 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
               break;
             }
             if (item.kind === "turn") {
-              // The previous turn is still running: wait, and try again at
-              // the next trigger (the item stays waiting).
-              if (e instanceof ApiError && e.code === "thread_busy") continue;
+              // The previous turn is still running, or a send with this
+              // item's key is still in flight (409 `conflict`): wait, and
+              // try again at the next trigger (the item stays waiting).
+              if (isRetryableTurnRefusal(e)) continue;
               await box.markFailed(item.id, turnFailureOf(e));
               continue;
             }
@@ -416,13 +430,17 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
       },
       async queueTurn(rootId, turn, latestFinished, idempotencyKey) {
         const w = await (who.current ??= ownerWait()).promise;
-        const refused = turnQueueRefusal(
-          rootId,
-          latestFinished,
-          await box.list(w.owner),
-        );
-        if (refused) throw new TurnQueueError(refused);
-        await box.add(w.owner, "turn", { rootId, turn }, idempotencyKey);
+        // The check and the add run under one lock, across this tab's
+        // clicks and every other tab: never two waiting turns of a thread.
+        await withTurnLock(async () => {
+          const refused = turnQueueRefusal(
+            rootId,
+            latestFinished,
+            await box.list(w.owner),
+          );
+          if (refused) throw new TurnQueueError(refused);
+          await box.add(w.owner, "turn", { rootId, turn }, idempotencyKey);
+        });
         await load(w);
         setKick((n) => n + 1);
       },
@@ -451,6 +469,38 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     [items, syncing, resolved, sentTurns, owner, loaded, loadError, load],
   );
   return <OutboxCtx.Provider value={value}>{children}</OutboxCtx.Provider>;
+}
+
+/**
+ * A waiting turn's refusal that only means "not yet": the thread is busy
+ * (409 `thread_busy`), or a send with the same Idempotency-Key is still in
+ * flight (409 `conflict`). The item stays waiting and is tried again.
+ */
+export function isRetryableTurnRefusal(e: unknown): boolean {
+  return (
+    e instanceof ApiError &&
+    e.status === 409 &&
+    (e.code === "thread_busy" || e.code === "conflict")
+  );
+}
+
+/** This tab's queue of turn checks, when the browser has no Web Locks. */
+let localTurnLock: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs `fn` alone: across tabs with the Web Locks API (one lock name for
+ * every thread, so nothing about the consultation is in its name), and
+ * always within this tab.
+ */
+export function withTurnLock<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  const run = (): Promise<T> =>
+    locks?.request
+      ? (locks.request("mhai-outbox-turns", () => fn()) as Promise<T>)
+      : fn();
+  const next = localTurnLock.then(run, run);
+  localTurnLock = next.catch(() => {});
+  return next;
 }
 
 /**

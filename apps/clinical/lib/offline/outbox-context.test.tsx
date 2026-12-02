@@ -6,7 +6,12 @@ import { useAuth } from "../auth/auth-context";
 import { AuthTestProvider, TEST_USER } from "@/tests/auth-wrapper";
 import { useSession } from "../session-store";
 import { ownerId } from "./crypto";
-import { OutboxProvider, useOutbox } from "./outbox-context";
+import {
+  isRetryableTurnRefusal,
+  OutboxProvider,
+  useOutbox,
+  withTurnLock,
+} from "./outbox-context";
 import { ToastProvider } from "@mhai/ui/toast";
 import { OutboxIndicator } from "@/components/states/outbox-indicator";
 
@@ -16,6 +21,17 @@ const createTurn = vi.fn();
 vi.mock("@/lib/api/client", () => ({
   getClient: () => ({ createQuery, sendFeedback, createTurn }),
 }));
+// Lets one test store two waiting turns of a thread, as a tab without the
+// lock (an older build) might have done.
+const race = { on: false };
+vi.mock("./outbox", async (orig) => {
+  const real = await orig<typeof import("./outbox")>();
+  return {
+    ...real,
+    turnQueueRefusal: (...a: Parameters<typeof real.turnQueueRefusal>) =>
+      race.on ? null : real.turnQueueRefusal(...a),
+  };
+});
 vi.mock("./crypto", async (orig) => {
   const real = await orig<typeof import("./crypto")>();
   return { ...real, ownerId: vi.fn(real.ownerId) };
@@ -121,28 +137,122 @@ describe("OutboxProvider: waiting turns (design §4.7)", () => {
     expect(result.current.box.sentTurns["q-root"]).toBe(1);
   });
 
-  it("waits and retries on 409 thread_busy", async () => {
-    createTurn
-      .mockRejectedValueOnce(new ApiError(409, "thread_busy"))
-      .mockResolvedValueOnce({
-        query_id: "t-1",
-        thread_id: "q-root",
-        turn_no: 1,
-        status: "queued",
-      });
+  it("never keeps two waiting turns of a thread, even on concurrent clicks", async () => {
     const { result } = renderHook(use, { wrapper });
-    await act(
-      async () =>
-        void (await result.current.box.queueTurn("q-root", FOLLOW_UP, true)),
-    );
+    let outcomes: PromiseSettledResult<void>[] = [];
+    await act(async () => {
+      outcomes = await Promise.allSettled([
+        result.current.box.queueTurn("q-root", FOLLOW_UP, true, "k-1"),
+        result.current.box.queueTurn("q-root", FOLLOW_UP, true, "k-2"),
+        result.current.box.queueTurn("q-root", FOLLOW_UP, true, "k-3"),
+      ]);
+    });
+    expect(outcomes.filter((o) => o.status === "fulfilled")).toHaveLength(1);
+    for (const o of outcomes.filter((o) => o.status === "rejected"))
+      expect((o as PromiseRejectedResult).reason).toMatchObject({
+        reason: "one_waiting",
+      });
+    await waitFor(() => expect(result.current.box.items).toHaveLength(1));
+  });
+
+  it("takes the cross-tab lock (Web Locks) around the check and the add", async () => {
+    const names: string[] = [];
+    const request = vi.fn(async (name: string, fn: () => Promise<unknown>) => {
+      names.push(name);
+      return fn();
+    });
+    Object.defineProperty(navigator, "locks", {
+      value: { request },
+      configurable: true,
+    });
+    try {
+      await expect(withTurnLock(async () => 7)).resolves.toBe(7);
+      const { result } = renderHook(use, { wrapper });
+      await act(async () => {
+        await result.current.box.queueTurn("q-root", FOLLOW_UP, true);
+      });
+      // One name for every thread: nothing about the consultation in it.
+      expect(names).toEqual(["mhai-outbox-turns", "mhai-outbox-turns"]);
+    } finally {
+      delete (navigator as { locks?: unknown }).locks;
+    }
+  });
+
+  it("keeps running queued work after one locked call fails", async () => {
+    await expect(
+      withTurnLock(async () => {
+        throw new Error("x");
+      }),
+    ).rejects.toThrow("x");
+    await expect(withTurnLock(async () => "next")).resolves.toBe("next");
+  });
+
+  it("sends only the first of two waiting turns of a thread (another tab raced)", async () => {
+    createTurn.mockResolvedValue({
+      query_id: "t-1",
+      thread_id: "q-root",
+      turn_no: 1,
+      status: "queued",
+    });
+    const { result } = renderHook(use, { wrapper });
+    race.on = true;
+    try {
+      await act(async () => {
+        await result.current.box.queueTurn("q-root", FOLLOW_UP, true, "k-a");
+        await result.current.box.queueTurn("q-root", FOLLOW_UP, true, "k-b");
+      });
+    } finally {
+      race.on = false;
+    }
+    await waitFor(() => expect(result.current.box.items).toHaveLength(2));
     onLine.mockReturnValue(true);
     act(() => result.current.box.syncNow());
-    await waitFor(() => expect(createTurn).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(result.current.box.syncing).toBe(false));
-    expect(result.current.box.items[0]?.status).toBe("waiting");
-    act(() => result.current.box.syncNow());
-    await waitFor(() => expect(result.current.box.items).toHaveLength(0));
+    await waitFor(() => expect(result.current.box.items).toHaveLength(1));
+    expect(createTurn).toHaveBeenCalledTimes(1);
+    expect(createTurn).toHaveBeenCalledWith("q-root", FOLLOW_UP, {
+      idempotencyKey: "k-a",
+    });
+    expect(result.current.box.items[0]).toMatchObject({
+      idempotencyKey: "k-b",
+      status: "failed",
+    });
   });
+
+  it("treats 409 thread_busy and 409 conflict as not yet, and nothing else", () => {
+    expect(isRetryableTurnRefusal(new ApiError(409, "thread_busy"))).toBe(true);
+    expect(isRetryableTurnRefusal(new ApiError(409, "conflict"))).toBe(true);
+    expect(isRetryableTurnRefusal(new ApiError(409, "thread_closed"))).toBe(
+      false,
+    );
+    expect(isRetryableTurnRefusal(new ApiError(422, "conflict"))).toBe(false);
+    expect(isRetryableTurnRefusal(new Error("conflict"))).toBe(false);
+  });
+
+  it.each(["thread_busy", "conflict"])(
+    "waits and retries on 409 %s",
+    async (code) => {
+      createTurn
+        .mockRejectedValueOnce(new ApiError(409, code))
+        .mockResolvedValueOnce({
+          query_id: "t-1",
+          thread_id: "q-root",
+          turn_no: 1,
+          status: "queued",
+        });
+      const { result } = renderHook(use, { wrapper });
+      await act(
+        async () =>
+          void (await result.current.box.queueTurn("q-root", FOLLOW_UP, true)),
+      );
+      onLine.mockReturnValue(true);
+      act(() => result.current.box.syncNow());
+      await waitFor(() => expect(createTurn).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(result.current.box.syncing).toBe(false));
+      expect(result.current.box.items[0]?.status).toBe("waiting");
+      act(() => result.current.box.syncNow());
+      await waitFor(() => expect(result.current.box.items).toHaveLength(0));
+    },
+  );
 
   it.each([
     [new ApiError(409, "thread_closed"), "thread_closed"],

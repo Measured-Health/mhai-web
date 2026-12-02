@@ -27,6 +27,7 @@ import type { Thread, Turn } from "@/lib/thread/read";
 import {
   askedAfter,
   BUSY_NOTE,
+  CLARIFICATION_PENDING,
   closedText,
   RED_FLAG_CLOSED,
   threadMeta,
@@ -169,6 +170,15 @@ export function TurnBody({
   const latest = thread.turns[thread.turns.length - 1];
   const create = useCreateTurn(rootId);
   const rate = useRateClarification(rootId);
+  const outbox = useOutbox();
+  // A turn of this consultation waits on this device: the form is locked
+  // until it is sent (or deleted), so no second turn can wait behind it.
+  const waitingHere = outbox.items.some(
+    (i) =>
+      i.kind === "turn" &&
+      i.status === "waiting" &&
+      i.payload.rootId === rootId,
+  );
   if (turn.status === "queued" || turn.status === "processing")
     return <TurnProgress turn={turn} onSettled={onSettled} />;
   if (turn.status === "failed")
@@ -188,10 +198,14 @@ export function TurnBody({
       turn.clarification?.answered === false;
     return (
       <ClarifyCard
+        // A new request after a reload starts with an empty form.
+        key={turn.clarification?.id ?? turn.queryId}
         clarification={turn.clarification}
         canAnswer={canAnswer}
         sending={create.isPending}
         sendError={create.isError ? turnErrorText(create.error) : null}
+        sent={create.isSuccess ? (create.data?.status ?? null) : null}
+        waitingHere={waitingHere}
         onSubmit={(t: TurnCreateIn) => create.send(t, true)}
         onRate={(r) =>
           turn.clarification && rate.rate(turn.clarification.id, r)
@@ -344,7 +358,13 @@ export function Composer({
   const busy = thread.state === "busy";
   const oneWaiting = waiting.some((i) => i.status === "waiting");
   const noFollowUps = thread.followUpsLeft < 1;
-  const disabled = busy || oneWaiting || noFollowUps || create.isPending;
+  // Core 1.51.0 refuses a follow-up (409 `clarification_pending`) while the
+  // latest request for details is unanswered: answer it first.
+  const last = thread.turns[thread.turns.length - 1];
+  const detailsOpen =
+    last?.outcome === "needs_info" && last.clarification?.answered !== true;
+  const disabled =
+    busy || oneWaiting || noFollowUps || detailsOpen || create.isPending;
   const n = charCount(text);
   const turn = buildFollowUp(text, max);
   return (
@@ -383,12 +403,14 @@ export function Composer({
           <p id={`${id}-meta`} className="text-[12.5px] text-ink-3">
             {busy ? (
               <span role="status">{BUSY_NOTE}</span>
+            ) : detailsOpen ? (
+              CLARIFICATION_PENDING
             ) : noFollowUps ? (
               "No follow-ups left in this consultation."
             ) : (
               threadMeta(thread)
             )}
-            {!busy && !noFollowUps && n > 0 && (
+            {!busy && !detailsOpen && !noFollowUps && n > 0 && (
               <span className={n > max ? " text-bad" : undefined}>
                 {" "}
                 · {n.toLocaleString()} / {max.toLocaleString()}

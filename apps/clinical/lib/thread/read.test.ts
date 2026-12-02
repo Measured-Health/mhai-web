@@ -51,7 +51,35 @@ describe("readThread (fail closed)", () => {
       ]),
     )!;
     expect(t.turns.map((x) => x.turnNo)).toEqual([0, 2]);
+    // ...and says the thread shown isn't the whole consultation.
+    expect(t.incomplete).toBe(true);
   });
+
+  it("is whole only when every turn was read and the numbers run on", () => {
+    expect(readThread(wireThread([wireTurn(0), wireTurn(1)]))!.incomplete).toBe(
+      false,
+    );
+    // A turn left out by core (a gap), or a turn this app can't read.
+    expect(readThread(wireThread([wireTurn(0), wireTurn(2)]))!.incomplete).toBe(
+      true,
+    );
+    expect(
+      readThread(
+        wireThread([wireTurn(0), wireTurn(1, { created_at: "yesterday" })]),
+      )!.incomplete,
+    ).toBe(true);
+  });
+
+  it.each(["patient_unavailable", "details_changed"])(
+    "reads the closed reason %s (core 1.51.0, after review)",
+    (reason) => {
+      expect(
+        readThread(
+          wireThread([wireTurn(0)], { state: "closed", closed_reason: reason }),
+        )!.closedReason,
+      ).toBe(reason);
+    },
+  );
 
   it("reads an unknown outcome as unknown, an unknown status as failed", () => {
     const t = readThread(

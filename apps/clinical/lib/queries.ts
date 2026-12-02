@@ -19,6 +19,7 @@ import { ApiError } from "./api/errors";
 import type { ClarificationRating, TurnCreateIn } from "./api/thread-contract";
 import { TurnQueueError } from "./offline/outbox";
 import { readOutcome, readThread, type Thread } from "./thread/read";
+import { CLARIFICATION_PENDING } from "./thread/wording";
 
 export function useSubmitQuery() {
   const session = useSession();
@@ -157,6 +158,15 @@ export function useQueryStatus(
      * completion. An older core's completed question is an answer.
      */
     outcome: readOutcome(raw, q.data?.outcome),
+    /**
+     * Core 1.51.0: the consultation this question is a turn of, and its
+     * number (0 for a first question). Null from an older core or when off.
+     */
+    threadId: typeof q.data?.thread_id === "string" ? q.data.thread_id : null,
+    turnNo:
+      Number.isInteger(q.data?.turn_no) && (q.data?.turn_no ?? -1) >= 0
+        ? (q.data!.turn_no as number)
+        : null,
     /** The failed view: failed, stalled, or the status call gave up. */
     failed: status === "failed" || stalled || q.isError,
   };
@@ -262,6 +272,8 @@ export function useThread(rootId: string, enabled: boolean) {
     unavailable: q.data === "unavailable",
     failed: q.isError || q.data === null,
     loading: q.isPending && q.fetchStatus !== "idle",
+    /** A read is under way (a refetch included). */
+    fetching: q.fetchStatus === "fetching",
     refetch: q.refetch,
   };
 }
@@ -274,6 +286,7 @@ export function useThread(rootId: string, enabled: boolean) {
 export function useCreateTurn(rootId: string) {
   const outbox = useOutbox();
   const qc = useQueryClient();
+  const { noteTurn } = useSession();
   const m = useMutation({
     mutationFn: async ({
       t,
@@ -292,6 +305,9 @@ export function useCreateTurn(rootId: string) {
         const r = await getClient().createTurn(rootId, t, {
           idempotencyKey: key,
         });
+        // The consultation now has this turn: a thread read later without
+        // it is missing turns.
+        noteTurn(rootId, r.turn_no);
         return { status: "sent", queryId: r.query_id };
       } catch (e) {
         if (!isTransient(e)) throw e;
@@ -322,7 +338,7 @@ export function turnErrorText(e: unknown): string {
         ? "A follow-up is already waiting to send. Wait for its answer first."
         : "MHAI is checking the previous answer.";
   if (e instanceof ApiError) {
-    if (e.code === "thread_busy")
+    if (e.code === "thread_busy" || (e.status === 409 && e.code === "conflict"))
       return "MHAI is checking the previous answer. Try again when it's done.";
     if (
       e.code === "thread_closed" ||
@@ -330,6 +346,7 @@ export function turnErrorText(e: unknown): string {
       e.status === 404
     )
       return "This consultation can't take more questions. Start a new one?";
+    if (e.code === "clarification_pending") return CLARIFICATION_PENDING;
     if (e.code === "clarification_mismatch")
       return "The details requested have changed or were already sent. The consultation has been reloaded: answer again.";
     if (e.code === "rate_limited")

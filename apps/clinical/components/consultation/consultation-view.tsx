@@ -14,6 +14,8 @@ import {
   useThread,
 } from "@/lib/queries";
 import { toResultView } from "@/lib/result-view";
+import { completeness, knownLastTurn } from "@/lib/thread/complete";
+import { LATER_MISSING } from "@/lib/thread/wording";
 import { useSession } from "@/lib/session-store";
 import { EvidenceDock } from "../evidence/evidence-dock";
 import { YourQuestionPanel } from "../form/side-panels";
@@ -66,7 +68,7 @@ export function ConsultationView({ id }: { id: string }) {
   // Every hook runs before the not-found exit below (rules of hooks).
   const router = useRouter();
   const { navigate } = useShell();
-  const { get, update } = useSession();
+  const { get, update, noteTurn } = useSession();
   const item = get(id);
   // A question saved offline that has since reached the server.
   const outbox = useOutbox();
@@ -85,6 +87,14 @@ export function ConsultationView({ id }: { id: string }) {
     st.status === "completed" && st.outcome !== "unknown",
   );
   const thread = th.thread;
+  // Later turns never go missing silently: every turn this session knows
+  // of (a sent turn's number, an earlier read, this id's own turn_no) must
+  // be in the thread, and readable.
+  const whole = completeness(th, knownLastTurn(id, item?.lastTurnNo, st));
+  const lastRead = thread?.turns[thread.turns.length - 1]?.turnNo;
+  useEffect(() => {
+    if (lastRead !== undefined) noteTurn(id, lastRead);
+  }, [id, lastRead, noteTurn]);
   const resubmit = useSubmitQuery();
   const [panel, setPanel] = useState(true);
   const fbRef = useRef<FeedbackBarHandle>(null);
@@ -318,7 +328,29 @@ export function ConsultationView({ id }: { id: string }) {
                   />
                 </TurnBlock>
               ))}
-              {thread && (
+              {(whole === "missing" || (whole === "unknown" && rootDone)) && (
+                <div
+                  role="alert"
+                  className="card-v3 mx-auto mt-8 max-w-[700px] p-5 text-[14px] text-ink-2"
+                >
+                  <p className="font-semibold">
+                    {whole === "missing"
+                      ? `${LATER_MISSING}.`
+                      : "This consultation couldn't be loaded in full. Any later questions aren't shown."}
+                  </p>
+                  <p className="mt-1 text-[13px] text-ink-3">
+                    It can&apos;t be printed until they load.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void refetchThread()}
+                    className="mt-3 min-h-11 rounded-full border border-line bg-white px-4 text-[13px] font-semibold text-ink-2"
+                  >
+                    Try again
+                  </button>
+                </div>
+              )}
+              {thread && whole !== "missing" && (
                 <Composer thread={thread} rootId={id} onSent={onSettled} />
               )}
             </>

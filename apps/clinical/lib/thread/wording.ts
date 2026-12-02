@@ -9,6 +9,11 @@ export const RED_FLAG_CLOSED =
   "This consultation has a red-flag finding. Further answers would also need review: follow your hospital's escalation process.";
 export const BUSY_NOTE = "MHAI is checking the previous answer";
 export const SEND_ROOT_FIRST = "Send the question first";
+export const CLARIFICATION_PENDING =
+  "Answer the details MHAI asked for, or mark them Not available, before asking a follow-up.";
+/** A consultation that has later turns this screen or printout couldn't load. */
+export const LATER_MISSING =
+  "This consultation has later questions that couldn't be loaded";
 
 export const clock = (t: number) =>
   new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -35,6 +40,10 @@ export function closedText(
       return "Follow-up questions aren't available with your hospital's current AI setup.";
     case "turned_off":
       return "Your hospital has switched follow-up questions off.";
+    case "patient_unavailable":
+      return "This consultation's patient is no longer available. Start a new consultation.";
+    case "details_changed":
+      return "The details requested have changed. Start a new consultation.";
     case "red_flag":
       return RED_FLAG_CLOSED;
     default:

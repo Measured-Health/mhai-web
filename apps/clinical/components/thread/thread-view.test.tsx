@@ -258,10 +258,42 @@ describe("the result screen as a thread", () => {
     expect(screen.queryByLabelText("Ask a follow-up")).toBeNull();
   });
 
+  it("a later turn it can't read: says so, never shows the thread as whole", async () => {
+    results.set("turn-1", { ...FIXTURES.caution, query_id: "turn-1" });
+    mount(
+      wireThread([
+        wireTurn(0),
+        wireTurn(1),
+        wireTurn(2, { turn_kind: "chat" }),
+      ]),
+    );
+    expect(
+      await screen.findByText(
+        "This consultation has later questions that couldn't be loaded.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+    // Nothing more is asked on top of a turn the clinician can't see.
+    expect(screen.queryByLabelText("Ask a follow-up")).toBeNull();
+  });
+
+  it("while the latest request for details is open: no follow-up, and why", async () => {
+    status.mockReturnValue({ status: "completed", outcome: "needs_info" });
+    mount(wireThread([wireAsk(0, ["weight_kg"])]));
+    expect(await screen.findByLabelText("Ask a follow-up")).toBeDisabled();
+    expect(
+      screen.getByText(
+        "Answer the details MHAI asked for, or mark them Not available, before asking a follow-up.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it.each([
     ["follow_up_limit", /used all its follow-up questions/],
     ["expired", /This consultation closed at/],
     ["turned_off", /switched follow-up questions off/],
+    ["patient_unavailable", /patient is no longer available/],
+    ["details_changed", /The details requested have changed/],
     ["mystery", /can't take more questions/],
   ])(
     "closed (%s): says why and offers a new consultation with the clinician's own case",

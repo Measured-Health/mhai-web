@@ -18,6 +18,8 @@ export type ClosedReason =
   | "red_flag"
   | "route_unsupported"
   | "turned_off"
+  | "patient_unavailable"
+  | "details_changed"
   | "unknown";
 
 export interface Choice {
@@ -101,6 +103,12 @@ export interface Thread {
   clarificationsLeft: number;
   maxQuestion: number;
   turns: Turn[];
+  /**
+   * Turns core sent that this app couldn't read, or a gap in the turn
+   * numbers: the thread on screen is not the whole consultation. Print
+   * refuses and the screen says later questions couldn't be loaded.
+   */
+  incomplete: boolean;
 }
 
 const MAX_TURNS = 21;
@@ -132,6 +140,8 @@ const REASONS: ReadonlySet<string> = new Set([
   "red_flag",
   "route_unsupported",
   "turned_off",
+  "patient_unavailable",
+  "details_changed",
 ]);
 const DECISIONS: ReadonlySet<string> = new Set([
   "PASS",
@@ -441,6 +451,10 @@ export function readThread(raw: unknown): Thread | null {
     const read = readTurn(t);
     if (read) turns.push(read);
   }
+  // Turn numbers run 0, 1, 2...: a turn left out, or one this app couldn't
+  // read, means the consultation shown is not the whole consultation.
+  const incomplete =
+    turns.length !== raw.turns.length || turns.some((t, i) => t.turnNo !== i);
   const root = turns[0];
   if (
     !root ||
@@ -470,6 +484,7 @@ export function readThread(raw: unknown): Thread | null {
     // Fixed at 1,000 by the design; never more than that here.
     maxQuestion: isInt(maxQ) && maxQ >= 3 && maxQ <= 1000 ? maxQ : 1000,
     turns,
+    incomplete,
   };
 }
 
