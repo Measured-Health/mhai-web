@@ -12,6 +12,7 @@ import {
 import { useAuth } from "@/lib/auth/auth-context";
 import { DEFAULT_IDLE_MINUTES, idleTiming } from "@/lib/auth/idle";
 import { AuthError } from "@/lib/auth/types";
+import { flushDraftNow } from "@/lib/drafts/sign-out";
 import { useIdle } from "@mhai/ui/hooks/use-idle";
 import { Button } from "@mhai/ui/button";
 import { Dialog } from "@mhai/ui/dialog";
@@ -118,6 +119,13 @@ export function SessionTimeout({
       document.removeEventListener("scroll", onActivity, opts);
     };
   }, [open, keepAlive, ping]);
+
+  // The warning is up and the session still works: save the unsent
+  // consultation now, so the sign-out that may follow loses nothing (a
+  // draft save isn't activity: it doesn't keep the session open).
+  useEffect(() => {
+    if (open) flushDraftNow();
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;

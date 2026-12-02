@@ -92,8 +92,12 @@ export function createLiveAuthClient({
     verifyCode: (code, { backup, trustDevice }) =>
       call("/mfa", { code, backup, trustDevice }),
     completeHospitalSignIn: (code) => call("/oidc/exchange", { code }),
-    async signOut() {
-      await call("/logout").catch(() => {});
+    async signOut(opts) {
+      // A manual sign-out also deletes the kept draft, upstream (core 1.49.0).
+      await call(
+        "/logout",
+        opts?.forgetDraft ? { forget_draft: true } : undefined,
+      ).catch(() => {});
     },
     keepAlive: () => call<void>("/session"),
     acceptTerms: () => call("/terms"),

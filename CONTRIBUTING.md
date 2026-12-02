@@ -86,7 +86,10 @@ the end:
     the user) until the same user's next sign-in, when it syncs. Other
     users never see it.
 
-  Nothing else (results, history, drafts) is ever stored. The product
+  Nothing else (results, history, drafts) is ever stored in the browser.
+  The unsent consultation form is kept **server-side** instead (core's
+  `/me/draft`, `lib/drafts/`): memory only here, never in storage, the URL
+  or the title. The product
   owner gave clinical and privacy sign-off on 16 October 2026. Any change
   to the outbox needs `clinical-review` and a new sign-off. The hashed owner id
   (`sha256("mhai-outbox:" + username)`) is the one accepted exception to

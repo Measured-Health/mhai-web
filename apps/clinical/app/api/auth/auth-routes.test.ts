@@ -414,6 +414,32 @@ describe("session, terms, password, logout", () => {
     });
     expect(jar.values.size).toBe(0);
   });
+  it("a manual sign-out deletes the kept draft first, while the session works (W2)", async () => {
+    await signedIn();
+    upstream.mockClear();
+    upstream.mockResolvedValue(undefined);
+    expect((await logout(post({ forget_draft: true }))).status).toBe(204);
+    expect(upstream.mock.calls.map((c) => c[0])).toEqual([
+      "/me/draft",
+      "/auth/logout",
+    ]);
+    expect(upstream.mock.calls[0]![1]).toEqual({
+      method: "DELETE",
+      token: "tok",
+    });
+    expect(jar.values.size).toBe(0);
+  });
+  it.each([
+    ["no body", undefined],
+    ["another key", { forget_draft: true, user: "x" }],
+    ["not true", { forget_draft: "yes" }],
+  ])("%s: signs out and keeps the draft", async (_, body) => {
+    await signedIn();
+    upstream.mockClear();
+    upstream.mockResolvedValue(undefined);
+    expect((await logout(post(body))).status).toBe(204);
+    expect(upstream.mock.calls.map((c) => c[0])).toEqual(["/auth/logout"]);
+  });
   it("still clears cookies when the upstream sign-out fails", async () => {
     await signedIn();
     upstream.mockRejectedValueOnce(new UpstreamError(503, "unavailable"));

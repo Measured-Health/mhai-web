@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState, type FormEvent } from "react";
-import { homeFor, useAuth } from "@/lib/auth/auth-context";
+import { afterSignIn, useAuth } from "@/lib/auth/auth-context";
 import { useRedirect } from "@/lib/auth/use-redirect";
 import type { AuthError } from "@/lib/auth/types";
 import { Button } from "@mhai/ui/button";
@@ -45,7 +45,7 @@ export function CodeForm() {
     saving || leaving
       ? null
       : auth.status === "signed_in"
-        ? homeFor(auth)
+        ? afterSignIn(auth)
         : auth.status === "signed_out" && !auth.mfaPending
           ? "/sign-in"
           : null;
