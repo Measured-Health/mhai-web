@@ -31,6 +31,44 @@ All notable changes to this project are documented here. The format follows
   place, never with each count. The mock client walks the same steps. Design:
   mhai-multiagent `docs/specs/2026-12-01-analysis-progress-design.md`.
 
+- **The question you were writing survives a sign-out (owner, 1 Dec 2026;
+  needs mhai-multiagent #318, core OpenAPI 1.49.0; on for the live site by
+  owner decision, 1 Dec 2026, through core's `CORE_DRAFTS=true`).** Owner request: "auto save history in case a log out happens,
+  so we can auto resume". Sent consultations were already kept in history;
+  what was lost was the unsent consultation form (its fields and the linked
+  patient) when an idle sign-out, an expired session or a refused renewal
+  ended the session. Decided shape: the form is saved **server-side against
+  the account, never in browser storage** (ward computers are shared), about
+  5 seconds after typing stops, when the tab is hidden or the page left
+  (`keepalive`), and once more when the "Still there?" warning shows, while
+  the session is still valid. Never an empty form; trimmed to core's limits
+  (16 KiB). At the same person's next sign-in it is put back on the
+  consultation page with "We kept the question you were writing when you
+  were signed out" and **Discard**. It is deleted when sent, discarded or
+  emptied, on any manual sign-out (including "Sign out and delete"), and by
+  core on "Sign out everywhere", deactivation or removal, and after 24
+  hours. One draft per person (latest wins); calls are serialised so a late
+  save never lands after a delete. The BFF forwards exactly `GET`, `PUT` and
+  `DELETE me/draft` (the only PUT), checks the body and the reply strictly
+  (502 otherwise), and doesn't count a draft save as activity, so it never
+  holds a ward session open. No switch here: while core answers 404 (its
+  switch off, the code default on other hosts) the app sends nothing more
+  for the session.
+  Security review fixes: a linked patient comes back by id only (core
+  never resolves it), shown as "The patient you linked" without a name or
+  MRN, and checked when the question is sent; at every sign-out the
+  session's draft calls are cancelled (`AbortController`) and anything
+  still queued is dropped, so one person's late save or delete can never go
+  out under the next person's session on a shared computer; a manual
+  sign-out (`POST /api/auth/logout {"forget_draft": true}`) has the BFF
+  delete the draft upstream just before it signs the session out, so a
+  second tab's earlier save can't outlive it.
+- **Back to the page you were on after signing in again.** After an idle or
+  expired sign-out, the same person's next sign-in (with nothing owed at
+  first sign-in) lands on the page they were on, kept in memory only and
+  only from an allow-list of this app's pages (`/`, `/c/{id}` and the
+  clinician and admin pages; no query string, no other address), so it can
+  never be an open redirect. Another person signing in goes home as before.
 - **Switch a hospital to Measured Health's own model from the platform
   admin app (needs mhai-multiagent OpenAPI 1.48.0 for the clear refusal).**
   Until now only `core-cli hospitals model-policy set <code> --provider

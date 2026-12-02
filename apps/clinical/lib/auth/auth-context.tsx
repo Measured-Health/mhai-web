@@ -18,7 +18,9 @@ import {
   endApprovalSession,
   flushPendingApprovals,
 } from "../review/pending-approvals";
+import { draftBeforeSignOut } from "../drafts/sign-out";
 import { useSession } from "../session-store";
+import { returnPath } from "./return-path";
 import { getAuthClient } from "./client";
 import { onUnauthorized } from "./events";
 import {
@@ -62,6 +64,14 @@ export interface AuthCtx extends State {
   completeStep(step: FirstStep): void;
   updateUser(patch: Partial<User>): void;
   signOut(reason: SignOutReason): Promise<void>;
+  /**
+   * Where to go right after this sign-in: the page the same person was on
+   * when an idle or expired sign-out ended their session (an allow-listed
+   * path, memory only), or null for their home.
+   */
+  landing: string | null;
+  /** The landing page was reached (or isn't wanted any more). */
+  clearLanding(): void;
 }
 
 const SIGNED_OUT: State = { status: "signed_out", user: null, steps: [] };
@@ -93,6 +103,17 @@ export function homeFor(s: { user: User | null; steps: FirstStep[] }) {
   if (isHospitalAdmin(s.user)) return ADMIN_HOME;
   return "/no-access";
 }
+
+/**
+ * Where a person goes right after signing in: the page they were on before
+ * an idle or expired sign-out (`landing`), else their home. The landing is
+ * only ever set with no first sign-in steps owed.
+ */
+export const afterSignIn = (s: {
+  user: User | null;
+  steps: FirstStep[];
+  landing?: string | null;
+}) => (stepsOwed(s.user, s.steps).length ? null : s.landing) ?? homeFor(s);
 
 /**
  * Who is signed in, in memory only (never browser storage). In live mode
@@ -129,6 +150,15 @@ export function AuthProvider({
   const [mfaPending, setMfaPending] = useState(false);
   const [newBackupCode, setNewBackupCode] = useState<string | null>(null);
   const [reason, setReason] = useState<SignOutReason | null>(null);
+  // The page an idle or expired sign-out left, for the same person's next
+  // sign-in only (memory only; never the URL or storage), and the landing
+  // it became.
+  const left = useRef<{ username: string; path: string } | null>(null);
+  const [landing, setLanding] = useState<string | null>(null);
+  const userNow = useRef<User | null>(state.user);
+  useLayoutEffect(() => {
+    userNow.current = state.user;
+  }, [state.user]);
   // Read by signOut to stay idempotent; written in a layout effect and by
   // signOut. A layout effect, so it is current before any screen's effect
   // in the same commit: a /sign-out opened directly (or a refusal on a
@@ -165,6 +195,14 @@ export function AuthProvider({
       }
       setMfaPending(false);
       setReason(null);
+      // Back to the page they were on: the same person, nothing owed.
+      const back = left.current;
+      left.current = null;
+      setLanding(
+        back && back.username === r.user.username && !r.steps.length
+          ? back.path
+          : null,
+      );
       // A new sign-in: nothing from before is ever sent under it.
       endApprovalSession();
       // A backup code signed in: its replacement, shown once on the code
@@ -194,6 +232,20 @@ export function AuthProvider({
     async (why: SignOutReason) => {
       if (!live.current.signedIn && !live.current.mfaPending) return;
       live.current = { signedIn: false, mfaPending: false };
+      // Remember the page for the same person's next sign-in, unless they
+      // chose to leave.
+      const who = userNow.current;
+      const path =
+        why === "manual" || !who
+          ? null
+          : returnPath(
+              typeof window === "undefined" ? "" : window.location.pathname,
+            );
+      left.current = path && who ? { username: who.username, path } : null;
+      setLanding(null);
+      // The unsent consultation, while the session still works: an idle
+      // sign-out saves it, a manual one deletes it, an expired one can't.
+      const draft = draftBeforeSignOut(why);
       // A waiting approval goes first, while the session still works (it
       // takes the approval, so leaving the page can't send it twice). An
       // expired session can't send it: it stays waiting. Then nothing from
@@ -211,11 +263,14 @@ export function AuthProvider({
         router.replace("/sign-in");
       });
       const finish = (async () => {
+        await draft;
         if (sent) {
           await sent;
           endApprovalSession();
         }
-        await client.signOut().catch(() => {});
+        await client
+          .signOut(why === "manual" ? { forgetDraft: true } : undefined)
+          .catch(() => {});
       })();
       signingOut.current = finish;
       await finish;
@@ -271,8 +326,11 @@ export function AuthProvider({
       updateUser: (patch) =>
         setState((s) => (s.user ? { ...s, user: { ...s.user, ...patch } } : s)),
       signOut,
+      landing,
+      clearLanding: () => setLanding(null),
     }),
     [
+      landing,
       state,
       mfaPending,
       newBackupCode,

@@ -2,6 +2,12 @@ import { z } from "zod";
 import { NEW_BACKUP_CODE_HEADER, readBackupCode } from "@mhai/api-client/codes";
 import { LETTER_MAX_BYTES } from "@mhai/ui/clearances";
 import { handledFields } from "@/lib/api/alert-handled";
+import {
+  DRAFT_BODY_MAX,
+  DRAFT_IN,
+  DRAFT_OUT,
+  DRAFT_SAVED,
+} from "@/lib/api/draft-schema";
 import { LOOKUP_IN, readLookup } from "@/lib/api/lookup-schema";
 import { QUERY_CREATE_SCHEMA } from "@/lib/api/query-schema";
 import {
@@ -34,8 +40,9 @@ const ALLOWED = new Set([
   "analysis",
   "patients",
 ]);
-// Anything else (HEAD, PUT, OPTIONS...) never reaches a read or write branch.
-const METHODS = new Set(["GET", "POST", "PATCH", "DELETE"]);
+// Anything else (HEAD, OPTIONS...) never reaches a read or write branch. PUT
+// is for `me/draft` only (shapeAllowed).
+const METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 const MAX_BODY = 64 * 1024;
 const SEGMENT = /^[A-Za-z0-9_-]+$/; // ids are opaque; no dots, slashes or escapes
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9-]{1,64}$/;
@@ -467,9 +474,21 @@ function alertShape(method: string, path: string[]): boolean {
   );
 }
 
+/**
+ * `GET`, `PUT` and `DELETE me/draft` (core 1.49.0): the person's unsent
+ * consultation, kept across a sign-out. Nothing else is ever a PUT.
+ */
+const isDraft = (method: string, path: string[]) =>
+  path.length === 2 &&
+  path[0] === "me" &&
+  path[1] === "draft" &&
+  (method === "GET" || method === "PUT" || method === "DELETE");
+
 /** Only the shapes the clients use (Plans 3, 4 and 5a). */
 function shapeAllowed(method: string, path: string[]): boolean {
   if (!METHODS.has(method)) return false;
+  if (isDraft(method, path)) return true;
+  if (method === "PUT") return false;
   if (path[0] === "hospital") return hospitalShape(method, path);
   if (path[0] === "analysis") return analysisShape(method, path);
   if (path[0] === "alerts" || path[0] === "me") return alertShape(method, path);
@@ -555,6 +574,10 @@ async function handle(req: Request, ctx: RouteContext<"/api/v1/[...path]">) {
   if (!namedGateHolds(path, s.user))
     return json(403, { code: "named_access_off" });
   if (!alertQueryOk(req, path)) return json(400, { code: "invalid" });
+  const draft = isDraft(req.method, path);
+  // A draft call names no one and filters nothing: core refuses a query.
+  if (draft && new URL(req.url).search)
+    return json(422, { code: "validation_failed" });
   const lookup = isLookup(req.method, path) && path[0] === "patients";
   if (lookup) {
     // Core takes a lookup on a two-step session only, and never an MRN in
@@ -583,7 +606,10 @@ async function handle(req: Request, ctx: RouteContext<"/api/v1/[...path]">) {
   // minute). A read still renews a token near its expiry (below), and
   // readSession renews an expired one: neither moves the idle clock, so an
   // abandoned tab ends here at the idle limit whatever core's clock says.
-  if (req.method !== "GET") {
+  // A draft save or delete isn't activity either: the app saves when the
+  // tab is hidden and right before an idle sign-out, and that must never
+  // hold a ward computer's session open.
+  if (req.method !== "GET" && !draft) {
     const active = await activeSession(s);
     if (!active) return json(401, { code: "session_expired" });
     s = active;
@@ -612,6 +638,17 @@ async function handle(req: Request, ctx: RouteContext<"/api/v1/[...path]">) {
       if (!q.success) return json(422, { code: "validation_failed" });
       body = JSON.stringify(q.data);
       type = "application/json";
+    } else if (draft && req.method === "PUT") {
+      // `{fields, patient_id?}` only, within core's limits; never empty.
+      if (Buffer.byteLength(text) > DRAFT_BODY_MAX)
+        return json(413, { code: "too_large" });
+      const d = DRAFT_IN.safeParse(parseJson(text));
+      if (!d.success) return json(422, { code: "validation_failed" });
+      body = JSON.stringify(d.data);
+      type = "application/json";
+    } else if (draft) {
+      // DELETE carries no body.
+      if (text) return json(422, { code: "validation_failed" });
     } else if (lookup) {
       // `{mrn}` only, trimmed, of a safe length and characters (core 1.29.0).
       const l = LOOKUP_IN.safeParse(parseJson(text));
@@ -715,6 +752,32 @@ async function handle(req: Request, ctx: RouteContext<"/api/v1/[...path]">) {
       }),
     );
   }
+  if (draft && req.method !== "DELETE") {
+    // The draft (GET) or its times (PUT), read strictly: anything else is
+    // 502 and never reaches the browser.
+    const raw = await res.json().catch(() => undefined);
+    const r = (req.method === "GET" ? DRAFT_OUT : DRAFT_SAVED).safeParse(raw);
+    if (res.status !== 200 || !r.success)
+      return withNewBackupCode(res, json(502, { code: "bad_gateway" }));
+    return withNewBackupCode(
+      res,
+      new Response(JSON.stringify(r.data), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      }),
+    );
+  }
+  if (draft) {
+    await res.body?.cancel().catch(() => {});
+    return withNewBackupCode(
+      res,
+      res.status === 204 ? json(204) : json(502, { code: "bad_gateway" }),
+    );
+  }
   if (isPatientsList(req.method, path)) {
     const raw = await res.json().catch(() => undefined);
     const list = PATIENTS_SCHEMA.safeParse(raw);
@@ -747,5 +810,6 @@ async function handle(req: Request, ctx: RouteContext<"/api/v1/[...path]">) {
 
 export const GET = handle;
 export const POST = handle;
+export const PUT = handle;
 export const PATCH = handle;
 export const DELETE = handle;

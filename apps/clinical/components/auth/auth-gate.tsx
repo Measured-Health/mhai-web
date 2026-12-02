@@ -1,5 +1,5 @@
 "use client";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { homeFor, useAuth } from "@/lib/auth/auth-context";
 import { canOpenNamedAccess, canUse, type Area } from "@/lib/auth/types";
 import { useRedirect } from "@/lib/auth/use-redirect";
@@ -21,7 +21,7 @@ export function AuthGate({
   children: ReactNode;
   need?: Area | "any" | "named-admin";
 }) {
-  const { status, user, steps } = useAuth();
+  const { status, user, steps, landing, clearLanding } = useAuth();
   const home = status === "signed_in" ? homeFor({ user, steps }) : null;
   let target: string | null = null;
   if (status === "signed_out") target = "/sign-in";
@@ -33,6 +33,11 @@ export function AuthGate({
   )
     target = home;
   useRedirect(target);
+  const arrived = status === "signed_in" && !target;
+  // A page opened after sign-in: the landing is done with.
+  useEffect(() => {
+    if (arrived && landing) clearLanding();
+  }, [arrived, landing, clearLanding]);
   if (status !== "signed_in" || target) return null;
   return children;
 }

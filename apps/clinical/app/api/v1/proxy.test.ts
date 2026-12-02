@@ -20,7 +20,7 @@ import {
 import { __resetRefreshCacheForTests } from "@/lib/server/refresh";
 import type { Role, User } from "@/lib/auth/types";
 import { TEST_USER } from "@/tests/auth-wrapper";
-import { DELETE, GET, PATCH, POST } from "./[...path]/route";
+import { DELETE, GET, PATCH, POST, PUT } from "./[...path]/route";
 import { drillKey } from "@/tests/drill";
 
 /** A drill key, and a list core 1.19.0 could send for it. */
@@ -2672,5 +2672,226 @@ describe("a new backup code in the reply", () => {
     expect(await res.text()).not.toContain("rrrrr-sssss");
     fetchMock.mockResolvedValueOnce(reply(409, "<b>x</b>"));
     expect((await remove()).headers.get(H)).toBeNull();
+  });
+});
+
+describe("the unsent consultation, kept across a sign-out (core 1.49.0)", () => {
+  const FIELDS = {
+    age: "54",
+    sex: "female",
+    urgency: "urgent",
+    symptoms: ["Synthetic cough"],
+    question: "Synthetic draft question",
+    specialty: "",
+    history: "",
+  };
+  const DRAFT = {
+    draft: {
+      fields: FIELDS,
+      patient_id: null,
+      saved_at: "2026-12-01T10:00:00Z",
+      expires_at: "2026-12-02T10:00:00Z",
+    },
+  };
+  const at = ctx("me", "draft");
+  const req = (
+    method: string,
+    body?: string,
+    {
+      url = "http://demo.test/api/v1/me/draft",
+      origin = "http://demo.test",
+    } = {},
+  ) =>
+    new Request(url, {
+      method,
+      headers: {
+        host: "demo.test",
+        origin,
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      body,
+    });
+  const as = (roles: Role[] = ["clinician"]) =>
+    writeSession({
+      token: "tok",
+      refreshToken: "rtok",
+      expiresAt: Date.now() + 10 * 60_000,
+      user: { ...TEST_USER, roles },
+      steps: [],
+    });
+
+  it("reads the draft strictly, no-store", async () => {
+    await as();
+    fetchMock.mockResolvedValueOnce(Response.json(DRAFT));
+    const res = await GET(req("GET"), at);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(await res.json()).toEqual(DRAFT);
+    expect(String(fetchMock.mock.calls[0]![0])).toBe(
+      "http://api.test/api/v1/me/draft",
+    );
+  });
+
+  it.each([
+    ["an extra key", { ...DRAFT, user: "u" }],
+    ["a bad patient id", { draft: { ...DRAFT.draft, patient_id: "x" } }],
+    [
+      "a patient's name",
+      {
+        draft: {
+          ...DRAFT.draft,
+          patient: { full_name: "Synthetic Name", mrn: "SYN-1" },
+        },
+      },
+    ],
+    ["not JSON", "<html>"],
+  ])("a reply with %s is 502 and never reaches the page", async (_, body) => {
+    await as();
+    fetchMock.mockResolvedValueOnce(
+      typeof body === "string"
+        ? new Response(body, { status: 200 })
+        : Response.json(body),
+    );
+    const res = await GET(req("GET"), at);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ code: "bad_gateway" });
+  });
+
+  it("forwards only the checked {fields, patient_id}, and a save isn't activity", async () => {
+    const seen = Date.now() - 60_000;
+    await writeSession({
+      token: "tok",
+      refreshToken: "rtok",
+      expiresAt: Date.now() + 10 * 60_000,
+      issuedAt: seen,
+      lastSeenAt: seen,
+      user: TEST_USER,
+      steps: [],
+    });
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        saved_at: "2026-12-01T10:00:00Z",
+        expires_at: "2026-12-02T10:00:00Z",
+      }),
+    );
+    const body = {
+      fields: FIELDS,
+      patient_id: "6f1c2b01-5e1d-4c3b-9a7e-000000000101",
+    };
+    const res = await PUT(req("PUT", JSON.stringify(body)), at);
+    expect(res.status).toBe(200);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://api.test/api/v1/me/draft");
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(String(init.body))).toEqual(body);
+    // No renewal, and the idle clock didn't move.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((await readSession())?.lastSeenAt).toBe(seen);
+  });
+
+  it.each([
+    [
+      "an empty form",
+      {
+        fields: {
+          ...FIELDS,
+          age: "",
+          sex: "",
+          urgency: "",
+          symptoms: [],
+          question: "",
+        },
+      },
+    ],
+    ["a user id", { fields: FIELDS, user_id: "someone-else" }],
+    ["an extra field", { fields: { ...FIELDS, name: "x" } }],
+    ["a bad patient id", { fields: FIELDS, patient_id: "1" }],
+    ["a long question", { fields: { ...FIELDS, question: "a".repeat(4001) } }],
+  ])("refuses %s before upstream, 422", async (_, body) => {
+    await as();
+    const res = await PUT(req("PUT", JSON.stringify(body)), at);
+    expect(res.status).toBe(422);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses an oversize body, 413", async () => {
+    await as();
+    const res = await PUT(
+      req(
+        "PUT",
+        JSON.stringify({ fields: { ...FIELDS, history: "a".repeat(20_000) } }),
+      ),
+      at,
+    );
+    expect(res.status).toBe(413);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a cross-origin save or delete, and a query string", async () => {
+    await as();
+    const body = JSON.stringify({ fields: FIELDS });
+    expect(
+      (await PUT(req("PUT", body, { origin: "http://evil.test" }), at)).status,
+    ).toBe(403);
+    expect(
+      (
+        await DELETE(
+          req("DELETE", undefined, { origin: "http://evil.test" }),
+          at,
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await GET(
+          req("GET", undefined, {
+            url: "http://demo.test/api/v1/me/draft?user=x",
+          }),
+          at,
+        )
+      ).status,
+    ).toBe(422);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("deletes: 204 passed on", async () => {
+    await as();
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const res = await DELETE(req("DELETE"), at);
+    expect(res.status).toBe(204);
+    expect((fetchMock.mock.calls[0]![1] as RequestInit).method).toBe("DELETE");
+  });
+
+  it("serves no other PUT, and no other me/* shape", async () => {
+    await as();
+    const body = JSON.stringify({ fields: FIELDS });
+    for (const [method, path] of [
+      ["PUT", ["queries"]],
+      ["PUT", ["me", "notification-settings"]],
+      ["PUT", ["me", "draft", "x"]],
+      ["POST", ["me", "draft"]],
+      ["PATCH", ["me", "draft"]],
+      ["GET", ["me", "drafts"]],
+      ["PUT", ["hospital", "staff", "x"]],
+    ] as const) {
+      const r = new Request(`http://demo.test/api/v1/${path.join("/")}`, {
+        method,
+        headers: {
+          host: "demo.test",
+          origin: "http://demo.test",
+          "content-type": "application/json",
+        },
+        body: method === "GET" ? undefined : body,
+      });
+      const h = { GET, PUT, POST, PATCH }[method];
+      expect((await h(r, ctx(...path))).status).toBe(404);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("a hospital admin who isn't a clinician is refused before upstream", async () => {
+    await as(["hospital_admin"]);
+    expect((await GET(req("GET"), at)).status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

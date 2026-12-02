@@ -16,6 +16,19 @@ describe("createApiRequest", () => {
       expect.objectContaining({ method: "GET", credentials: "same-origin" }),
     );
   });
+  it("passes a signal through, so a call can be cancelled", async () => {
+    const { apiRequest } = createApiRequest({
+      prefix: "/api/v1",
+      onUnauthorized: vi.fn(),
+    });
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 204 }));
+    const signal = new AbortController().signal;
+    await apiRequest(fetchImpl, "/me/draft", { method: "DELETE", signal });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/api/v1/me/draft",
+      expect.objectContaining({ signal }),
+    );
+  });
   it("401 calls onUnauthorized once and throws session_expired", async () => {
     const onUnauthorized = vi.fn();
     const { apiRequest } = createApiRequest({
