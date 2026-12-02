@@ -297,6 +297,188 @@ describe("SettingsView", () => {
   });
 });
 
+describe("SettingsView: follow-up questions (core 1.51.0)", () => {
+  const region = () =>
+    screen.getByRole("region", { name: "Follow-up questions" });
+  const followUps = () =>
+    screen.getByLabelText(
+      "Follow-up questions per consultation",
+    ) as HTMLSelectElement;
+
+  it("shows it on, the five limits, and options above the ceiling disabled and explained", async () => {
+    renderAdmin(<SettingsView />);
+    await ready();
+    const r = region();
+    expect(within(r).getByText("On")).toBeInTheDocument();
+    expect(followUps()).toHaveValue("5");
+    const ten = within(followUps()).getByRole("option", {
+      name: "10 (above Measured Health's limit)",
+    }) as HTMLOptionElement;
+    expect(ten.disabled).toBe(true);
+    expect(
+      (
+        within(followUps()).getByRole("option", {
+          name: "3",
+        }) as HTMLOptionElement
+      ).disabled,
+    ).toBe(false);
+    expect(followUps()).toHaveAccessibleDescription(
+      /Measured Health's limit: 5\./,
+    );
+    for (const name of [
+      "Times MHAI can ask for missing details",
+      "Details asked for at a time",
+      "A consultation stays open for",
+      "Questions per clinician per hour",
+    ])
+      expect(screen.getByLabelText(name)).toBeInTheDocument();
+    expect(screen.getByLabelText("A consultation stays open for")).toHaveValue(
+      "12",
+    );
+  });
+
+  it("isn't shown for a core before 1.51.0", async () => {
+    const real = await holder.client.getSettings();
+    const { interactive: _ic, ...older } = real;
+    void _ic;
+    vi.spyOn(holder.client, "getSettings").mockResolvedValue(older);
+    renderAdmin(<SettingsView />);
+    await ready();
+    expect(
+      screen.queryByRole("region", { name: "Follow-up questions" }),
+    ).toBeNull();
+  });
+
+  it("saves a lower limit at once, with no code", async () => {
+    const update = vi.spyOn(holder.client, "updateSettings");
+    renderAdmin(<SettingsView />);
+    await ready();
+    await userEvent.selectOptions(followUps(), "3");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith(
+        { version: 1, interactive_follow_ups: 3 },
+        null,
+        { idempotencyKey: expect.any(String) },
+      ),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      await screen.findByText("They apply from the next question."),
+    ).toBeInTheDocument();
+  });
+
+  it("asks for the code before raising a limit", async () => {
+    const update = vi.spyOn(holder.client, "updateSettings");
+    renderAdmin(<SettingsView />);
+    await ready();
+    await userEvent.selectOptions(
+      screen.getByLabelText("Questions per clinician per hour"),
+      "60",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Save higher limits?",
+    });
+    expect(update).not.toHaveBeenCalled();
+    await enterCode(dialog, MOCK_CODE);
+    expect(await screen.findByText("Settings saved")).toBeInTheDocument();
+    expect(update).toHaveBeenLastCalledWith(
+      { version: 1, interactive_turns_per_hour: 60 },
+      { mfaCode: MOCK_CODE },
+      { idempotencyKey: expect.any(String) },
+    );
+  });
+
+  it("asks for the code when core says the save needs one", async () => {
+    renderAdmin(<SettingsView />);
+    await ready();
+    await userEvent.selectOptions(followUps(), "3");
+    vi.spyOn(holder.client, "updateSettings").mockRejectedValueOnce(
+      new ApiError(403, "mfa_required"),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(
+      await screen.findByRole("dialog", { name: "Save higher limits?" }),
+    ).toBeInTheDocument();
+  });
+
+  it("says a limit is above Measured Health's when core refuses it", async () => {
+    renderAdmin(<SettingsView />);
+    await ready();
+    await userEvent.selectOptions(followUps(), "3");
+    vi.spyOn(holder.client, "updateSettings").mockRejectedValueOnce(
+      new ApiError(422, "validation_failed"),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(
+      await screen.findByText("A limit is above what Measured Health allows"),
+    ).toBeInTheDocument();
+  });
+
+  it("switches off at once after a confirm, with no code", async () => {
+    const off = vi.spyOn(holder.client, "switchOffInteractive");
+    renderAdmin(<SettingsView />);
+    await ready();
+    await userEvent.click(
+      within(region()).getByRole("button", { name: "Switch off" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Switch off follow-up questions?",
+    });
+    expect(within(dialog).queryByLabelText("Digit 1 of 6")).toBeNull();
+    expect(off).not.toHaveBeenCalled();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Switch off" }),
+    );
+    await waitFor(() => expect(off).toHaveBeenCalledTimes(1));
+    expect(
+      await screen.findByText("Follow-up questions switched off"),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const r = region();
+    expect(within(r).getByText("Off")).toBeInTheDocument();
+    expect(
+      within(r).getByText(/Only Measured Health can switch it back on/),
+    ).toBeInTheDocument();
+    // Only Measured Health switches it back on: no button here.
+    expect(within(r).queryByRole("button", { name: "Switch off" })).toBeNull();
+  });
+
+  it("Keep on sends nothing", async () => {
+    const off = vi.spyOn(holder.client, "switchOffInteractive");
+    renderAdmin(<SettingsView />);
+    await ready();
+    await userEvent.click(
+      within(region()).getByRole("button", { name: "Switch off" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Switch off follow-up questions?",
+    });
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Keep on" }),
+    );
+    expect(off).not.toHaveBeenCalled();
+  });
+
+  it("says why it's limited when a cloud route caps it", async () => {
+    const real = await holder.client.getSettings();
+    vi.spyOn(holder.client, "getSettings").mockResolvedValue({
+      ...real,
+      interactive: {
+        ...real.interactive!,
+        cloud_route: true,
+        effective_position: "shadow",
+      },
+    });
+    renderAdmin(<SettingsView />);
+    await ready();
+    const r = region();
+    expect(within(r).getByText("Limited")).toBeInTheDocument();
+    expect(within(r).getByText(/cloud AI service/)).toBeInTheDocument();
+  });
+});
+
 describe("settingsPatch", () => {
   it("sends only real changes", async () => {
     const s = await screenAdminAs(null).getSettings();
@@ -305,6 +487,12 @@ describe("settingsPatch", () => {
     expect(settingsPatch(s, { allow_trust_device: false })).toEqual({
       version: 1,
       allow_trust_device: false,
+    });
+    // An interactive limit only when it differs from the saved choice.
+    expect(settingsPatch(s, { interactive_follow_ups: 5 })).toBeNull();
+    expect(settingsPatch(s, { interactive_follow_ups: 3 })).toEqual({
+      version: 1,
+      interactive_follow_ups: 3,
     });
   });
 });

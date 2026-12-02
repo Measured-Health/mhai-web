@@ -15,6 +15,7 @@ import type { AuditClient } from "./audit-contract";
 import type { EmrClient } from "./emr-contract";
 import type { ClearancesClient } from "./clearances-contract";
 import type { HoldShort, HoldsClient } from "./holds-contract";
+import type { InteractiveClient } from "./interactive-contract";
 import type { ModelPolicyClient } from "./model-policy-contract";
 import type { EmrRuleSetClient } from "./emr-rule-set-contract";
 import type { EmailPref, NotificationsOut } from "./notifications-contract";
@@ -299,6 +300,7 @@ export interface PlatformClient
     ClearancesClient,
     AnalysisClient,
     ModelPolicyClient,
+    InteractiveClient,
     EmrRuleSetClient {
   listHospitals(
     q: HospitalQuery,

@@ -696,6 +696,7 @@ describe("hospital admin routes", () => {
     ["POST", ["corrections", "c-1", "assign"]],
     ["PATCH", ["staff", "s-1"]],
     ["PATCH", ["settings"]],
+    ["POST", ["settings", "interactive", "off"]],
     ["DELETE", ["staff", "s-1"]],
   ])("forwards %s %j for a hospital admin", async (method, path) => {
     await as(["hospital_admin"]);
@@ -726,6 +727,15 @@ describe("hospital admin routes", () => {
     ["DELETE", ["corrections", "c-1", "assign"]],
     ["POST", ["settings"]],
     ["GET", ["settings", "x"]],
+    // Only switching off: never on, never another verb or setting.
+    ["GET", ["settings", "interactive", "off"]],
+    ["PATCH", ["settings", "interactive", "off"]],
+    ["DELETE", ["settings", "interactive", "off"]],
+    ["POST", ["settings", "interactive", "on"]],
+    ["POST", ["settings", "interactive"]],
+    ["POST", ["settings", "x", "off"]],
+    ["POST", ["alert-settings", "interactive", "off"]],
+    ["POST", ["settings", "interactive", "off", "x"]],
     ["PATCH", ["usage"]],
     ["POST", ["activity"]],
     ["GET", ["usage", "x"]],
@@ -861,6 +871,11 @@ describe("hospital admin routes", () => {
       for (const res of [
         await GET(get(), ctx("hospital", "staff")),
         await DELETE(send("DELETE", CODE), ctx("hospital", "staff", "s-1")),
+        // Switching follow-up questions off is a hospital admin's alone.
+        await POST(
+          send("POST", "{}"),
+          ctx("hospital", "settings", "interactive", "off"),
+        ),
       ]) {
         expect(res.status).toBe(403);
         expect(await res.json()).toEqual({ code: "forbidden" });

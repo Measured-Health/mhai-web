@@ -299,7 +299,9 @@ export function useUpdateSettings() {
     {
       onSuccess: (s) => qc.setQueryData(ADMIN_KEYS.settings, s),
       onError: (e) => {
-        if (statusOf(e) === 409)
+        // Someone else saved (409), or a limit is now above Measured
+        // Health's ceiling (422): load the latest under the form.
+        if (statusOf(e) === 409 || statusOf(e) === 422)
           void qc.invalidateQueries({ queryKey: ADMIN_KEYS.settings });
       },
       onSettled: () => {
@@ -308,5 +310,23 @@ export function useUpdateSettings() {
       },
     },
     { gcTime: 0 },
+  );
+}
+
+/**
+ * Switches follow-up and clarifying questions off for the hospital: one
+ * step, no code (core 1.51.0). The reply is the settings, with it off.
+ */
+export function useSwitchOffInteractive() {
+  const qc = useQueryClient();
+  return useKeyedMutation(
+    (_v: void, key) =>
+      getAdminClient().switchOffInteractive({ idempotencyKey: key }),
+    {
+      onSuccess: (s) => qc.setQueryData(ADMIN_KEYS.settings, s),
+      onSettled: () => {
+        void qc.invalidateQueries({ queryKey: ADMIN_KEYS.activityAll });
+      },
+    },
   );
 }

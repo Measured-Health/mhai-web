@@ -1,9 +1,16 @@
-// The hospital admin replies as core OpenAPI 1.33.0 sends them (`StaffOut`,
+// The hospital admin replies as core OpenAPI 1.33.0 (settings: 1.51.0) sends them (`StaffOut`,
 // `HospitalSettingsOut`, `HospitalUsageOut`, `HospitalActivityPage`), read
 // strictly: every field core sends, of the type and in the range it says,
 // and nothing else. A reply that doesn't match is a failed read, never a
 // guess (secure-build: fail-closed readers). Ids stay opaque strings.
 import { z } from "zod";
+import {
+  INTERACTIVE_LIMITS,
+  interactiveField,
+  type InteractiveCeilings,
+  type InteractiveLimits,
+  type InteractivePosition,
+} from "./admin-contract";
 
 const INSTANT =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
@@ -87,7 +94,80 @@ export const INVITE_OUT_SCHEMA = z.strictObject({
     .max(200),
 });
 
-export const SETTINGS_SCHEMA = z.strictObject({
+const CHOICES = z.array(z.number().int().min(0)).max(50);
+const IC_POSITION = z.enum([
+  "off",
+  "shadow",
+  "clarify",
+  "clarify_and_follow_ups",
+] satisfies InteractivePosition[]);
+const IC_VALUE = z.number().int().min(0).max(1000);
+const IC_LIMITS = z.strictObject({
+  follow_ups: IC_VALUE,
+  clarify_rounds: IC_VALUE,
+  clarify_items: IC_VALUE,
+  open_hours: IC_VALUE,
+  turns_per_hour: IC_VALUE,
+});
+const IC_CEILINGS = z.strictObject({
+  follow_ups: IC_VALUE.nullable(),
+  clarify_rounds: IC_VALUE.nullable(),
+  clarify_items: IC_VALUE.nullable(),
+  open_hours: IC_VALUE.nullable(),
+  turns_per_hour: IC_VALUE.nullable(),
+});
+
+/**
+ * The position in force, as core derives it (design §3.3, §11): a cloud
+ * route caps anything above `shadow` at `shadow`.
+ */
+export const effectivePosition = (
+  position: InteractivePosition,
+  cloud: boolean,
+): InteractivePosition =>
+  cloud && (position === "clarify" || position === "clarify_and_follow_ups")
+    ? "shadow"
+    : position;
+
+/** Each limit in force is the lower of the choice and its ceiling (§19.3). */
+export const effectiveLimits = (
+  limits: InteractiveLimits,
+  ceilings: InteractiveCeilings,
+): InteractiveLimits =>
+  Object.fromEntries(
+    INTERACTIVE_LIMITS.map((k) => {
+      const c = ceilings[k];
+      return [k, c === null ? limits[k] : Math.min(limits[k], c)];
+    }),
+  ) as InteractiveLimits;
+
+/**
+ * Core 1.51.0's `interactive`, read strictly: a reply whose parts don't
+ * agree (a position in force that isn't the stored one capped by the route,
+ * "available" while off, a limit in force that isn't the lower of the
+ * choice and the ceiling) is refused, never shown in part.
+ */
+export const INTERACTIVE_SCHEMA = z
+  .strictObject({
+    available: z.boolean(),
+    position: IC_POSITION,
+    effective_position: IC_POSITION,
+    cloud_route: z.boolean(),
+    limits: IC_LIMITS,
+    effective: IC_LIMITS,
+    ceilings: IC_CEILINGS,
+  })
+  .refine(
+    (v) =>
+      v.effective_position === effectivePosition(v.position, v.cloud_route),
+  )
+  .refine((v) => !v.available || v.effective_position !== "off")
+  .refine((v) => {
+    const e = effectiveLimits(v.limits, v.ceilings);
+    return INTERACTIVE_LIMITS.every((k) => v.effective[k] === e[k]);
+  });
+
+const SETTINGS_BASE = {
   hospital_name: label,
   review_overdue_hours: z.number().int().min(0),
   reviewers_share_specialty: z.boolean(),
@@ -100,12 +180,48 @@ export const SETTINGS_SCHEMA = z.strictObject({
   }),
   allowed_email_domains: z.array(text(255)).max(100),
   specialties: z.array(text(100)).max(500),
-  limits: z.strictObject({
-    review_overdue_hours: z.array(z.number().int().min(0)).max(50),
-    idle_timeout_minutes: z.array(z.number().int().min(0)).max(50),
-  }),
   version: z.number().int().min(1),
-});
+};
+const BASE_LIMITS = {
+  review_overdue_hours: CHOICES,
+  idle_timeout_minutes: CHOICES,
+};
+
+/**
+ * `HospitalSettingsOut`. Core 1.51.0 added `interactive` and the five
+ * `interactive_*` choice lists together: a reply has all of them or none
+ * (an older core), never some. With them, each saved limit is one of its
+ * choices and each ceiling is one too.
+ */
+export const SETTINGS_SCHEMA = z.union([
+  z.strictObject({
+    ...SETTINGS_BASE,
+    limits: z.strictObject(BASE_LIMITS),
+  }),
+  z
+    .strictObject({
+      ...SETTINGS_BASE,
+      limits: z.strictObject({
+        ...BASE_LIMITS,
+        interactive_follow_ups: CHOICES.min(1),
+        interactive_clarify_rounds: CHOICES.min(1),
+        interactive_clarify_items: CHOICES.min(1),
+        interactive_open_hours: CHOICES.min(1),
+        interactive_turns_per_hour: CHOICES.min(1),
+      }),
+      interactive: INTERACTIVE_SCHEMA,
+    })
+    .refine((v) =>
+      INTERACTIVE_LIMITS.every((k) => {
+        const choices = v.limits[interactiveField(k)];
+        const c = v.interactive.ceilings[k];
+        return (
+          choices.includes(v.interactive.limits[k]) &&
+          (c === null || choices.includes(c))
+        );
+      }),
+    ),
+]);
 
 const GUARDED = z
   .strictObject({ value: count.nullable(), suppressed: z.boolean() })

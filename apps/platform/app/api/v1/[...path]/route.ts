@@ -42,6 +42,8 @@ const SHAPES: readonly (readonly [string, string])[] = [
   ["POST", "platform/hospitals/{id}/sso/test"],
   ["GET", "platform/hospitals/{id}/model-policy"],
   ["PUT", "platform/hospitals/{id}/model-policy"],
+  ["GET", "platform/hospitals/{id}/interactive"],
+  ["PUT", "platform/hospitals/{id}/interactive"],
   ["GET", "platform/hospitals/{id}/emr-rule-set"],
   ["PUT", "platform/hospitals/{id}/emr-rule-set"],
   ["POST", "platform/hospitals/{id}/invites"],
@@ -246,6 +248,58 @@ const MODEL_POLICY_IN = z
     backup_code: z.string().optional(),
   })
   .refine((b) => b.own_model !== true || b.cloud_provider === null);
+/**
+ * Interactive consultations' write (core 1.51.0, `setHospitalInteractive`):
+ * any of the position, the limits (each one of core's choices, with the
+ * settings version) and the ceilings (a choice, or null to remove one), and
+ * the step-up code. Core still decides whether the code is needed and the
+ * route.
+ */
+const IC_LIMIT_CHOICES = {
+  follow_ups: [0, 1, 3, 5, 10],
+  clarify_rounds: [0, 1, 2, 3],
+  clarify_items: [1, 2, 3],
+  open_hours: [1, 4, 12, 24],
+  turns_per_hour: [10, 20, 30, 60],
+} as const;
+const icChoice = (k: keyof typeof IC_LIMIT_CHOICES) =>
+  z
+    .number()
+    .int()
+    .refine((n) => (IC_LIMIT_CHOICES[k] as readonly number[]).includes(n));
+const IC_LIMITS_IN = z.strictObject({
+  follow_ups: icChoice("follow_ups").optional(),
+  clarify_rounds: icChoice("clarify_rounds").optional(),
+  clarify_items: icChoice("clarify_items").optional(),
+  open_hours: icChoice("open_hours").optional(),
+  turns_per_hour: icChoice("turns_per_hour").optional(),
+});
+const IC_CEILINGS_IN = z.strictObject({
+  follow_ups: icChoice("follow_ups").nullable().optional(),
+  clarify_rounds: icChoice("clarify_rounds").nullable().optional(),
+  clarify_items: icChoice("clarify_items").nullable().optional(),
+  open_hours: icChoice("open_hours").nullable().optional(),
+  turns_per_hour: icChoice("turns_per_hour").nullable().optional(),
+});
+const INTERACTIVE_IN = z
+  .strictObject({
+    position: z
+      .enum(["off", "shadow", "clarify", "clarify_and_follow_ups"])
+      .optional(),
+    limits: IC_LIMITS_IN.optional(),
+    settings_version: VERSION.optional(),
+    ceilings: IC_CEILINGS_IN.optional(),
+    mfa_code: z.string().max(64).optional(),
+    backup_code: z.string().max(64).optional(),
+  })
+  // Something to change; limits only with the version they were read at.
+  .refine(
+    (b) =>
+      b.position !== undefined ||
+      (b.limits !== undefined && Object.keys(b.limits).length > 0) ||
+      (b.ceilings !== undefined && Object.keys(b.ceilings).length > 0),
+  )
+  .refine((b) => b.limits === undefined || b.settings_version !== undefined);
 /** A hold's reference and a lift's authority: a document reference. */
 const DOCUMENT_REFERENCE = z.string().regex(/^[A-Z]{2,8}-[0-9]{4}-[0-9]{2,8}$/);
 const STEP_UP = {
@@ -331,6 +385,7 @@ const BODIES: ReadonlyMap<string, z.ZodType> = new Map<string, z.ZodType>([
   ["POST platform/hospitals", HOSPITAL_IN],
   ["PUT platform/hospitals/{id}/emr-rule-set", EMR_RULE_SET_IN],
   ["PUT platform/hospitals/{id}/model-policy", MODEL_POLICY_IN],
+  ["PUT platform/hospitals/{id}/interactive", INTERACTIVE_IN],
   ["POST platform/team/invites", TEAM_INVITE_IN],
   ["PATCH platform/team/{id}", TEAM_ROLE_IN],
   ["POST platform/legal-holds", PLACE_HOLD_IN],

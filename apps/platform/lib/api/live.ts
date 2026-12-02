@@ -33,6 +33,7 @@ import {
   readTeam,
   readTeamMember,
 } from "./admin-schema";
+import { readHospitalInteractive } from "./interactive-contract";
 import { readModelPolicy } from "./model-policy-contract";
 import { readEmrRuleSet } from "./emr-rule-set-contract";
 import { readGuardrailPeriods } from "../analytics/guardrails";
@@ -351,6 +352,14 @@ export function createLivePlatformClient({
       ok(h(x, "/model-policy")).then((r) => readModelPolicy(r, x)),
     setModelPolicy: (x, b, o) =>
       ok(h(x, "/model-policy"), "PUT", b, o).then((r) => readModelPolicy(r, x)),
+    // Interactive consultations (core 1.51.0): read through the reader,
+    // which fails closed. The code goes in the body only when raising.
+    getInteractive: (x) =>
+      ok(h(x, "/interactive")).then((r) => readHospitalInteractive(r, x)),
+    setInteractive: (x, b, o) =>
+      ok(h(x, "/interactive"), "PUT", b, o).then((r) =>
+        readHospitalInteractive(r, x),
+      ),
     // The EMR rule set (core 1.20.0): read through the reader, which fails closed.
     getEmrRuleSet: (x) =>
       ok(h(x, "/emr-rule-set")).then((r) => readEmrRuleSet(r, x)),

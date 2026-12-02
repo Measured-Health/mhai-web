@@ -17,6 +17,7 @@ import { buildGuardrails } from "./analytics-fixtures";
 import { TooManyRowsError } from "./audit-contract";
 import { BlockedError, type PlatformClient } from "./contract";
 import { createLivePlatformClient } from "./live";
+import { sampleInteractive } from "./interactive-fixtures";
 
 const fetchImpl = vi.fn<typeof fetch>();
 const client = () => createLivePlatformClient({ fetchImpl });
@@ -295,6 +296,8 @@ const POLICY = () =>
     updated_at: "2026-11-05T09:00:00Z",
     usage: { month: "2026-11", used: 10, reserved: 0 },
   });
+/** A hospital's interactive consultations as core sends them (1.51.0). */
+const INTERACTIVE = () => Response.json(sampleInteractive("h_north"));
 /** A hospital's EMR rule set as core sends it (1.20.0). */
 const RULE_SET = () =>
   Response.json({
@@ -473,6 +476,27 @@ const ROWS: Row[] = [
       ...CODE,
     },
     POLICY,
+  ],
+  [
+    "getInteractive",
+    (c) => c.getInteractive("h_north"),
+    "GET",
+    "/api/v1/platform/hospitals/h_north/interactive",
+    undefined,
+    INTERACTIVE,
+  ],
+  [
+    "setInteractive",
+    (c) =>
+      c.setInteractive(
+        "h_north",
+        { position: "off", ceilings: { follow_ups: 3 } },
+        K,
+      ),
+    "PUT",
+    "/api/v1/platform/hospitals/h_north/interactive",
+    { position: "off", ceilings: { follow_ups: 3 } },
+    INTERACTIVE,
   ],
   [
     "getEmrRuleSet",
