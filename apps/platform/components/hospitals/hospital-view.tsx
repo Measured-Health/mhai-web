@@ -12,6 +12,7 @@ import { Loading } from "../states/loading";
 import { DetailsSection } from "./details-section";
 import { FirstAdminSection } from "./first-admin-section";
 import { HospitalLinks } from "./hospital-links";
+import { InteractiveSection } from "./interactive-section";
 import {
   ModelPolicySection,
   NoAnswerModelWarning,
@@ -82,6 +83,7 @@ export function HospitalView({ id }: { id: string }) {
               />
               <SsoSection hospitalId={h.id} hospitalName={h.name} />
               <ModelPolicySection hospital={h} />
+              <InteractiveSection hospital={h} />
               <HospitalConnectionsSection hospital={h} />
               <RuleSetSection hospital={h} />
               <RecentActions hospitalId={h.id} />

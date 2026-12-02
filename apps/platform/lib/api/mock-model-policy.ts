@@ -6,6 +6,7 @@
 import { ApiError } from "@mhai/api-client/errors";
 import type { Person, TeamMember } from "./contract";
 import type { MockCore } from "./mock";
+import { SHARED_CLOUD_ROUTE, type SharedCloudRoute } from "./mock-interactive";
 import {
   AGREEMENT_REF,
   BUDGET_DEFAULT,
@@ -143,6 +144,11 @@ export function modelPolicyMock(
   const { policies, usage } = seed(now());
   /** Each person's recent writes, for core's 10 a minute. */
   const writes = new Map<string, number[]>();
+
+  // The interactive settings read the route from here (cloud caps them).
+  core.shared[SHARED_CLOUD_ROUTE] = ((id: string) =>
+    (policies.get(id)?.cloud_provider ?? null) !==
+    null) satisfies SharedCloudRoute;
 
   const shown = (id: string): ModelPolicy => {
     const p = policies.get(id);

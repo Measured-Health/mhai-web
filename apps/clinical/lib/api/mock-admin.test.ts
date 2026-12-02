@@ -536,6 +536,63 @@ describe("hospital settings", () => {
     ).toBe("403 mfa_required");
   });
 
+  it("interactive limits (core 1.51.0): lowering is immediate, raising needs a code, above the ceiling is 422", async () => {
+    const a = director();
+    const s = await a.getSettings();
+    expect(s.interactive?.position).toBe("clarify_and_follow_ups");
+    const lower = await a.updateSettings(
+      { version: s.version, interactive_follow_ups: 3 },
+      null,
+    );
+    expect(lower.interactive?.limits.follow_ups).toBe(3);
+    expect(lower.interactive?.effective.follow_ups).toBe(3);
+    expect(
+      await code(
+        a.updateSettings(
+          { version: lower.version, interactive_follow_ups: 5 },
+          null,
+        ),
+      ),
+    ).toBe("403 mfa_required");
+    // The sample's ceiling on follow-ups is 5: 10 is refused, code or not.
+    expect(
+      await code(
+        a.updateSettings(
+          { version: lower.version, interactive_follow_ups: 10 },
+          GOOD,
+        ),
+      ),
+    ).toBe("422 validation_failed");
+    // Not one of core's choices.
+    expect(
+      await code(
+        a.updateSettings(
+          { version: lower.version, interactive_open_hours: 7 },
+          null,
+        ),
+      ),
+    ).toBe("422 validation_failed");
+    const raised = await a.updateSettings(
+      { version: lower.version, interactive_follow_ups: 5 },
+      GOOD,
+    );
+    expect(raised.interactive?.limits.follow_ups).toBe(5);
+    expect(SETTINGS_SCHEMA.safeParse(raised).success).toBe(true);
+  });
+
+  it("switches interactive consultations off at once, with no code", async () => {
+    const a = director();
+    const off = await a.switchOffInteractive();
+    expect(off.interactive).toMatchObject({
+      position: "off",
+      effective_position: "off",
+      available: false,
+    });
+    expect(SETTINGS_SCHEMA.safeParse(off).success).toBe(true);
+    // Already off: the same answer, nothing new.
+    expect((await a.switchOffInteractive()).interactive?.position).toBe("off");
+  });
+
   it("refuses reviewers sharing the specialty: core has no reviewing by specialty", async () => {
     const a = director();
     const s = await a.getSettings();

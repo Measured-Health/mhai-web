@@ -112,9 +112,67 @@ export interface HospitalSettingsOut {
   allowed_email_domains: string[];
   /** The active staff's specialties, for pickers. */
   specialties: string[];
-  /** The choices Measured Health allows. */
-  limits: { review_overdue_hours: number[]; idle_timeout_minutes: number[] };
+  /**
+   * The choices Measured Health allows. The five `interactive_*` lists came
+   * in core 1.51.0, all together and with `interactive`; an older core sends
+   * none of them.
+   */
+  limits: {
+    review_overdue_hours: number[];
+    idle_timeout_minutes: number[];
+  } & Partial<InteractiveChoices>;
   version: number;
+  /**
+   * Follow-up and clarifying questions (core 1.51.0; owner's decisions of
+   * 2 Dec 2026). Left out by an older core: then the section isn't shown.
+   */
+  interactive?: InteractiveSettings;
+}
+
+/** The five interactive consultation limits, by core's names. */
+export const INTERACTIVE_LIMITS = [
+  "follow_ups",
+  "clarify_rounds",
+  "clarify_items",
+  "open_hours",
+  "turns_per_hour",
+] as const;
+export type InteractiveLimit = (typeof INTERACTIVE_LIMITS)[number];
+export type InteractiveLimits = Record<InteractiveLimit, number>;
+/** A ceiling per limit; null: none beyond the choices. */
+export type InteractiveCeilings = Record<InteractiveLimit, number | null>;
+/** The PATCH field (and `limits` choice list) of each limit. */
+export type InteractiveField = `interactive_${InteractiveLimit}`;
+export const interactiveField = (k: InteractiveLimit): InteractiveField =>
+  `interactive_${k}`;
+export type InteractiveChoices = Record<InteractiveField, number[]>;
+
+/**
+ * Who may switch what (design §3.3, §19): only Measured Health sets the
+ * position; a hospital admin can only switch it off.
+ */
+export type InteractivePosition =
+  "off" | "shadow" | "clarify" | "clarify_and_follow_ups";
+export const INTERACTIVE_POSITIONS: readonly InteractivePosition[] = [
+  "off",
+  "shadow",
+  "clarify",
+  "clarify_and_follow_ups",
+];
+
+export interface InteractiveSettings {
+  /** The deployment switch is on and the position in force isn't off. */
+  available: boolean;
+  /** As Measured Health set it (or off, when an admin switched it off). */
+  position: InteractivePosition;
+  /** In force: at most `shadow` while the hospital's route is cloud. */
+  effective_position: InteractivePosition;
+  cloud_route: boolean;
+  /** The hospital's own choices. */
+  limits: InteractiveLimits;
+  /** In force: each the lower of the choice and the ceiling. */
+  effective: InteractiveLimits;
+  ceilings: InteractiveCeilings;
 }
 /**
  * What an admin can change. `reviewers_share_specialty` is always false in
@@ -127,7 +185,26 @@ export type SettingsEditable = Pick<
   | "idle_timeout_minutes"
   | "allow_trust_device"
 >;
-export type SettingsPatchIn = Partial<SettingsEditable> & { version: number };
+export type SettingsPatchIn = Partial<SettingsEditable> &
+  Partial<Record<InteractiveField, number>> & { version: number };
+
+/**
+ * Whether an edit raises an interactive consultation limit above the
+ * hospital's saved choice (core 1.51.0): a loosening, which needs the
+ * admin's step-up code, as a longer idle timeout does. Lowering is
+ * immediate.
+ */
+export function raisesInteractive(
+  saved: Pick<HospitalSettingsOut, "interactive">,
+  p: Partial<Record<InteractiveField, number>>,
+): boolean {
+  const cur = saved.interactive?.limits;
+  if (!cur) return false;
+  return INTERACTIVE_LIMITS.some((k) => {
+    const v = p[interactiveField(k)];
+    return v !== undefined && v > cur[k];
+  });
+}
 
 /**
  * Whether an edit loosens sign-in, as core decides it: two-step for
@@ -145,6 +222,15 @@ export function loosensSignIn(
       p.idle_timeout_minutes > saved.idle_timeout_minutes)
   );
 }
+
+/**
+ * Whether core asks for the admin's step-up code for this edit: it loosens
+ * sign-in, or raises an interactive consultation limit.
+ */
+export const needsStepUp = (
+  saved: Pick<HospitalSettingsOut, "idle_timeout_minutes" | "interactive">,
+  p: SettingsPatchIn,
+): boolean => loosensSignIn(saved, p) || raisesInteractive(saved, p);
 
 export type UsagePeriod = "this_month" | "last_month" | "last_90_days";
 export type ConfidenceLevel = "high" | "caution" | "review" | "failed";

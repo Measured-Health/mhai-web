@@ -74,6 +74,12 @@ export interface AdminClient {
     auth: StepUpAuth | null,
     opts?: WriteOpts,
   ): Promise<HospitalSettingsOut>;
+  /**
+   * Switches follow-up and clarifying questions off for the hospital, at
+   * once and with no code (core 1.51.0). Only Measured Health can switch
+   * them back on. Answers as `getSettings`.
+   */
+  switchOffInteractive(opts?: WriteOpts): Promise<HospitalSettingsOut>;
   getUsage(period: UsagePeriod): Promise<UsageOut>;
   listActivity(q: ActivityQuery): Promise<ActivityPageOut>;
   getOversight(): Promise<OversightOut>;
