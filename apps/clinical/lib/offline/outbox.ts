@@ -1,4 +1,5 @@
 import type { FeedbackIn, QueryCreateIn } from "../api/contract";
+import type { TurnCreateIn } from "../api/thread-contract";
 import { decrypt, deviceKey, encrypt, type Sealed } from "./crypto";
 import { idbAll, idbDelete, idbPut, outboxExists } from "./db";
 
@@ -8,6 +9,12 @@ export const isLocalId = (id: string) => id.startsWith("local-");
 export interface OutboxPayload {
   query: { q: QueryCreateIn; localId: string };
   feedback: { f: FeedbackIn };
+  /**
+   * A follow-up or the details MHAI asked for (interactive consultations,
+   * design §4.7), on the thread whose first question is `rootId`. A
+   * clarification answers one specific `clarification_id`: never re-targeted.
+   */
+  turn: { rootId: string; turn: TurnCreateIn };
 }
 export type OutboxKind = keyof OutboxPayload;
 type Status = "waiting" | "failed";
@@ -35,6 +42,57 @@ export type OutboxItem = {
     payload: OutboxPayload[K];
   };
 }[OutboxKind];
+
+/**
+ * Why a turn can't wait on this device (design §4.7), or null when it can:
+ * only on a thread whose first question reached the server, whose latest
+ * turn is finished, and with no other turn of that thread waiting. A second
+ * waiting turn would be asked without seeing the first one's answer.
+ */
+export type TurnQueueRefusal = "root_not_sent" | "busy" | "one_waiting";
+export function turnQueueRefusal(
+  rootId: string,
+  latestFinished: boolean,
+  items: readonly OutboxItem[],
+): TurnQueueRefusal | null {
+  if (isLocalId(rootId)) return "root_not_sent";
+  if (!latestFinished) return "busy";
+  if (
+    items.some(
+      (i) =>
+        i.kind === "turn" &&
+        i.status === "waiting" &&
+        i.payload.rootId === rootId,
+    )
+  )
+    return "one_waiting";
+  return null;
+}
+
+export class TurnQueueError extends Error {
+  constructor(readonly reason: TurnQueueRefusal) {
+    super(`turn not queued: ${reason}`);
+    this.name = "TurnQueueError";
+  }
+}
+
+/**
+ * Why a waiting turn failed when it was sent, as stored with the item
+ * (a code only, never text of the turn), and what the screen says.
+ */
+export type TurnFailure =
+  "thread_closed" | "clarification_mismatch" | "rejected";
+export const TURN_FAILURE_TEXT: Record<TurnFailure, string> = {
+  thread_closed:
+    "This consultation can't take more questions. Start a new one?",
+  clarification_mismatch:
+    "The details requested have changed. Open the consultation to answer again.",
+  rejected: "This couldn't be sent.",
+};
+export const turnFailure = (error: string | undefined): TurnFailure =>
+  error === "thread_closed" || error === "clarification_mismatch"
+    ? error
+    : "rejected";
 
 let counter = 0;
 

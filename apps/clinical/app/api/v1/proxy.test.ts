@@ -2910,3 +2910,214 @@ describe("the unsent consultation, kept across a sign-out (core 1.49.0)", () => 
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("interactive consultations (core 1.51.0): exact shapes, checked bodies", () => {
+  const CLAR_ID = "0f0f0f0f-0f0f-4f0f-8f0f-000000000001";
+  const keyed = (body: unknown, key: string | null = "k-turn-1") =>
+    post(
+      JSON.stringify(body),
+      "http://demo.test",
+      key ? { "idempotency-key": key } : {},
+    );
+
+  it("forwards the thread read", async () => {
+    await session();
+    fetchMock.mockResolvedValueOnce(Response.json({ thread_id: "q1" }));
+    const res = await GET(get(), ctx("queries", "q1", "thread"));
+    expect(res.status).toBe(200);
+    expect((fetchMock.mock.calls[0] as [string])[0]).toBe(
+      "http://api.test/api/v1/queries/q1/thread",
+    );
+  });
+
+  it("forwards a follow-up and a clarification turn as checked, with the key", async () => {
+    await session();
+    const accepted = () =>
+      Response.json(
+        { query_id: "t1", thread_id: "q1", turn_no: 1, status: "queued" },
+        { status: 202 },
+      );
+    fetchMock
+      .mockResolvedValueOnce(accepted())
+      .mockResolvedValueOnce(accepted());
+    const follow = { kind: "follow_up", question: "What if she is pregnant?" };
+    expect(
+      (await POST(keyed(follow), ctx("queries", "q1", "turns"))).status,
+    ).toBe(202);
+    const clar = {
+      kind: "clarification",
+      clarification_id: CLAR_ID,
+      answers: {
+        weight_kg: 12,
+        pregnancy_status: { value: "pregnant", gestation_weeks: 20 },
+      },
+      unavailable: ["danger_signs_child"],
+    };
+    expect(
+      (await POST(keyed(clar), ctx("queries", "q1", "turns"))).status,
+    ).toBe(202);
+    const calls = fetchMock.mock.calls as [string, RequestInit][];
+    expect(calls).toHaveLength(2);
+    expect(JSON.parse(String(calls[0]![1].body))).toEqual(follow);
+    expect(JSON.parse(String(calls[1]![1].body))).toEqual(clar);
+    expect(calls[0]![1].headers).toMatchObject({
+      "Idempotency-Key": "k-turn-1",
+    });
+  });
+
+  it.each([
+    ["no kind", { question: "What if she is pregnant?" }],
+    ["an unknown kind", { kind: "chat", question: "hello there" }],
+    ["a follow-up too short", { kind: "follow_up", question: "ok" }],
+    ["a follow-up too long", { kind: "follow_up", question: "x".repeat(1001) }],
+    [
+      "an extra key",
+      { kind: "follow_up", question: "fine question", patient_id: "x" },
+    ],
+    [
+      "a clarification id that isn't a uuid",
+      {
+        kind: "clarification",
+        clarification_id: "c1",
+        answers: { weight_kg: 1 },
+      },
+    ],
+    [
+      "no codes at all",
+      {
+        kind: "clarification",
+        clarification_id: CLAR_ID,
+        answers: {},
+        unavailable: [],
+      },
+    ],
+    [
+      "a code twice",
+      {
+        kind: "clarification",
+        clarification_id: CLAR_ID,
+        answers: { weight_kg: 1 },
+        unavailable: ["weight_kg"],
+      },
+    ],
+    [
+      "four codes",
+      {
+        kind: "clarification",
+        clarification_id: CLAR_ID,
+        unavailable: ["a1", "b1", "c1", "d1"],
+      },
+    ],
+    [
+      "a value as free text",
+      {
+        kind: "clarification",
+        clarification_id: CLAR_ID,
+        answers: { weight_kg: "twelve kilos" },
+      },
+    ],
+    [
+      "a code that isn't one",
+      {
+        kind: "clarification",
+        clarification_id: CLAR_ID,
+        answers: { "Weight KG": 1 },
+      },
+    ],
+  ])("refuses %s before upstream", async (_n, body) => {
+    await session();
+    const res = await POST(keyed(body), ctx("queries", "q1", "turns"));
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({ code: "validation_failed" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("never sends a turn without a valid idempotency key", async () => {
+    await session();
+    const body = { kind: "follow_up", question: "What if she is pregnant?" };
+    for (const key of [null, "bad key!"])
+      expect(
+        (await POST(keyed(body, key), ctx("queries", "q1", "turns"))).status,
+      ).toBe(422);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("forwards a rating, and refuses anything but needed or not_needed", async () => {
+    await session();
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ clarification_id: CLAR_ID, rating: "needed" }),
+    );
+    expect(
+      (
+        await POST(
+          keyed({ rating: "needed" }),
+          ctx("clarifications", CLAR_ID, "rating"),
+        )
+      ).status,
+    ).toBe(200);
+    for (const body of [
+      { rating: "meh" },
+      { rating: "needed", note: "free text" },
+      {},
+    ])
+      expect(
+        (await POST(keyed(body), ctx("clarifications", CLAR_ID, "rating")))
+          .status,
+      ).toBe(422);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(
+      (fetchMock.mock.calls[0] as [string, RequestInit])[1].headers,
+    ).toMatchObject({ "Idempotency-Key": "k-turn-1" });
+  });
+
+  it("never sends a rating without a valid idempotency key", async () => {
+    await session();
+    for (const key of [null, "bad key!", "x".repeat(65)]) {
+      const res = await POST(
+        keyed({ rating: "needed" }, key),
+        ctx("clarifications", CLAR_ID, "rating"),
+      );
+      expect(res.status).toBe(422);
+      expect(await res.json()).toEqual({ code: "invalid" });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the problem code only on a refused turn", async () => {
+    await session();
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { code: "thread_busy", detail: "turn 3 of thread q1 is running" },
+        { status: 409 },
+      ),
+    );
+    const res = await POST(
+      keyed({ kind: "follow_up", question: "What if she is pregnant?" }),
+      ctx("queries", "q1", "turns"),
+    );
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ code: "thread_busy" });
+  });
+
+  it.each([
+    ["GET", ["queries"]],
+    ["GET", ["queries", "q1", "turns"]],
+    ["POST", ["queries", "q1", "thread"]],
+    ["POST", ["queries", "q1", "result"]],
+    ["GET", ["queries", "q1", "thread", "x"]],
+    ["POST", ["queries", "q1", "turns", "x"]],
+    ["GET", ["queries", "q1", "anything"]],
+    ["GET", ["clarifications", "c1", "rating"]],
+    ["POST", ["clarifications", "c1"]],
+    ["POST", ["clarifications", "c1", "answer"]],
+    ["POST", ["clarifications"]],
+  ])("refuses %s %j: not a shape the app uses", async (method, path) => {
+    await session();
+    const res =
+      method === "GET"
+        ? await GET(get(), ctx(...path))
+        : await POST(keyed({ rating: "needed" }), ctx(...path));
+    expect(res.status).toBe(404);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

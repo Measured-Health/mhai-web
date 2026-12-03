@@ -19,6 +19,98 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Interactive consultations: follow-up questions and the details MHAI asks
+  for, in the clinical app (design: mhai-multiagent
+  `docs/specs/2026-12-01-interactive-consultations-design.md`, PR 6; needs
+  mhai-multiagent #339, core OpenAPI 1.51.0; works unchanged against older
+  cores and while the feature is off).** Owner decisions of 2 Dec 2026,
+  recorded here: interactive consultations are **on by default for every
+  hospital** (per-hospital limits are core's; this app shows what is left);
+  an escalated turn's draft is **shown labelled "Possible assessment · not
+  verified", never with a confidence level, and never used as model
+  context** (the backend's rule); **only the clinician who started a
+  consultation continues it** (core's `own()`; a colleague starts a new
+  one); and the **merge order: this web change must be deployed before the
+  backend worker change that writes `needs_info` goes live**, because an
+  older web would show a request for details as a failed result.
+  What changed:
+  - The result screen is a thread (`GET queries/{id}/thread`, read by the
+    fail-closed `readThread` in `lib/thread/read.ts`). Turn 0 is today's
+    result card, unchanged. Each later turn shows the clinician's own words
+    (or "Details added: Weight (kg): 12 kg; ..."), "Asked after: answer N",
+    and its own result card from that turn's own result (`toResultView`), with
+    its own feedback bar (feedback per turn `query_id`). "Show its evidence"
+    switches the evidence dock to that turn.
+  - Under the latest turn, a composer: at most 1,000 characters (counted as
+    core counts them), "4 follow-ups left · open until 20:40", disabled with
+    "MHAI is checking the previous answer" while a turn runs (the thread is
+    polled with the same backoff as a question's status, and the running
+    turn shows today's progress view).
+  - An escalated turn shows the needs-review banner, the draft under
+    "Possible assessment · not verified" and never a confidence level; no
+    draft says what a single answer says today. After a red flag the
+    composer is replaced by the red-flag message. Any other closed reason
+    (follow-up limit, details limit, expired, cloud route, switched off, or
+    one this app doesn't know) says why and offers **Start a new
+    consultation**, pre-filled with the clinician's own typed case (the
+    first question's form, never the details given).
+  - A request for details ("MHAI needs more details to answer safely") is
+    its own card: no confidence, no answer area, no evidence, never model
+    text. Each requested item is rendered from the catalogue's `input`
+    (number, age with its unit, a choice with its extra, a checklist with
+    "None of these", fields with their minimum), each with "Not available".
+    The form checks the same bounds before sending; core is authoritative
+    and a 422 `clarification_mismatch` says "The details requested have
+    changed or were already sent" and reloads the thread. **Submit details**
+    sends a clarification turn with every requested code exactly once.
+    "Was this needed? Yes / No" is a rating with no free text.
+  - A first question that asked for details is read from the status's new
+    `outcome`: the result (404 for it) is never fetched. An `outcome`, turn
+    kind or input this app doesn't know is not shown ("This part of the
+    consultation can't be shown in this version of the app").
+  - Print and export cover the whole consultation in order: each answer
+    with its own banner and confidence (an escalated one as a single
+    needs-review answer prints), each request for details with the items
+    asked and the answers given. Shift+C copies the selected turn only.
+  - The review dialog shows a corrected follow-up's earlier turns (masked
+    copies, `earlier_turns`) above it.
+  - The offline outbox gains a kind `turn` (encrypted, with its
+    idempotency key and the 72-hour limit, like the others): only on a
+    consultation whose first question reached the server and whose latest
+    turn is finished, at most one waiting per consultation. On sending,
+    409 `thread_busy` waits and retries; `thread_closed` and
+    `route_unsupported` mark it failed with "This consultation can't take
+    more questions. Start a new one?"; 422 `clarification_mismatch` with
+    "The details requested have changed. Open the consultation to answer
+    again." A refused turn is kept (by code only) until deleted or expired.
+  - The BFF forwards exactly `GET queries/{id}/thread`, `POST
+queries/{id}/turns` (body checked strictly, Idempotency-Key required)
+    and `POST clarifications/{id}/rating` (`needed` or `not_needed` only);
+    `queries` now has exact shapes too (it used to forward any GET or POST
+    under it). Refusals keep the problem code only.
+  - The mock client walks the same flow: a dose question asks for weight
+    and danger signs; "potassium" or "bleeding" escalates.
+  - Review fixes: later turns never go missing silently. The thread reader
+    marks a thread with an unreadable turn or a gap in its numbers as
+    incomplete, and the session remembers the highest turn it knows of (a
+    sent turn's `turn_no`, an earlier read, `GET queries/{id}`'s `turn_no`
+    and `thread_id`); when a known turn isn't on screen the result screen
+    says "This consultation has later questions that couldn't be loaded"
+    (with Try again, and no follow-up box), and print refuses rather than
+    print part of the consultation. The outbox retries a waiting turn on
+    409 `conflict` as on `thread_busy`, checks and adds a turn under one
+    lock (Web Locks across tabs, a queue within the tab) and never sends a
+    second waiting turn of a thread; the details form is locked while a
+    turn of its consultation waits on the device. The details form lists
+    its problems in one summary alert, marks every control `aria-invalid`
+    and points it at its message, and moves the focus (first field to fix,
+    the summary on a refusal or reload, the status line once sent). The
+    BFF requires an Idempotency-Key on `POST clarifications/{id}/rating`.
+    Core's later review changes: 409 `clarification_pending` (the follow-up
+    box stays disabled while a request for details is open) and the closed
+    reasons `patient_unavailable` and `details_changed`; an unknown reason
+    still reads as closed.
+
 - **Interactive consultations: the limits in hospital Settings and on the
   platform's hospital page (needs mhai-multiagent #339, core OpenAPI 1.51.0;
   works unchanged against older cores, which send none of it).** Owner

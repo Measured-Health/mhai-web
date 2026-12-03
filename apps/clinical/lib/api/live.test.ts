@@ -96,4 +96,45 @@ describe("live clinical client", () => {
       code: "network",
     });
   });
+
+  it("calls the three interactive-consultation routes through the proxy, with keys", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ thread_id: "q1" }))
+      .mockResolvedValueOnce(
+        Response.json(
+          { query_id: "t1", thread_id: "q1", turn_no: 1, status: "queued" },
+          { status: 202 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ clarification_id: "c1", rating: "needed" }),
+      );
+    const c = createLiveClient({ fetchImpl });
+    expect(await c.getThread("q1")).toEqual({ thread_id: "q1" });
+    await c.createTurn(
+      "q1",
+      { kind: "follow_up", question: "And if pregnant?" },
+      { idempotencyKey: "k-1" },
+    );
+    await c.rateClarification("c1", "needed", { idempotencyKey: "k-2" });
+    const calls = fetchImpl.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.map(([u, i]) => [u, i.method])).toEqual([
+      ["/api/v1/queries/q1/thread", "GET"],
+      ["/api/v1/queries/q1/turns", "POST"],
+      ["/api/v1/clarifications/c1/rating", "POST"],
+    ]);
+    expect(calls[1]![1].headers).toMatchObject({ "Idempotency-Key": "k-1" });
+    expect(JSON.parse(String(calls[2]![1].body))).toEqual({ rating: "needed" });
+  });
+
+  it("a refused turn throws its code only", async () => {
+    const fetchImpl = reply(409, { code: "thread_closed" });
+    await expect(
+      createLiveClient({ fetchImpl }).createTurn("q1", {
+        kind: "follow_up",
+        question: "And then?",
+      }),
+    ).rejects.toMatchObject({ status: 409, code: "thread_closed" });
+  });
 });

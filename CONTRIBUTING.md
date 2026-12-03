@@ -75,8 +75,10 @@ the end:
 - **Never log patient data** to the console, analytics or error tracking.
 - **Never store PHI** in `localStorage`, `sessionStorage`, IndexedDB or
   service-worker caches, **with one exception: the offline outbox**
-  (`apps/clinical/lib/offline/`). It holds only questions and feedback that couldn't be
-  sent yet:
+  (`apps/clinical/lib/offline/`). It holds only questions, feedback and
+  follow-up turns (a follow-up or the details MHAI asked for, at most one
+  per consultation, only once its first question reached the server) that
+  couldn't be sent yet:
   - encrypted with AES-GCM under a non-extractable device key;
   - bound to the signed-in user (hashed);
   - deleted once synced, when the user deletes it, and on a **manual**

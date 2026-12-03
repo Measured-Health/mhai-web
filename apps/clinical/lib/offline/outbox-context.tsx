@@ -12,6 +12,7 @@ import {
 } from "react";
 import { getClient } from "../api/client";
 import type { FeedbackIn, QueryCreateIn } from "../api/contract";
+import type { TurnCreateIn } from "../api/thread-contract";
 import { useToast } from "@mhai/ui/toast";
 import { ApiError, isHospitalNotActive } from "../api/errors";
 import { useAuth } from "../auth/auth-context";
@@ -19,7 +20,13 @@ import { isClinical } from "../auth/types";
 import { shouldRetry, useNetwork } from "@mhai/api-client/network";
 import { titleFor, useSession } from "../session-store";
 import { ownerId } from "./crypto";
-import { createOutbox, type OutboxItem } from "./outbox";
+import {
+  createOutbox,
+  turnQueueRefusal,
+  TurnQueueError,
+  type OutboxItem,
+  type TurnFailure,
+} from "./outbox";
 
 type Ctx = {
   items: OutboxItem[];
@@ -35,6 +42,19 @@ type Ctx = {
   queueQuery(q: QueryCreateIn): Promise<string>;
   /** `idempotencyKey`: the key of a send that may have reached the server. */
   queueFeedback(f: FeedbackIn, idempotencyKey?: string): Promise<void>;
+  /**
+   * A follow-up or clarification turn on the thread of `rootId` (design
+   * §4.7). Refused (`TurnQueueError`) unless the root has a server id, its
+   * latest turn is finished and no other turn of it is waiting.
+   */
+  queueTurn(
+    rootId: string,
+    turn: TurnCreateIn,
+    latestFinished: boolean,
+    idempotencyKey?: string,
+  ): Promise<void>;
+  /** rootId → how many waiting turns of it have reached the server. */
+  sentTurns: Record<string, number>;
   /** `id` is the item id or a question's localId. */
   discard(id: string): Promise<void>;
   clearMine(): Promise<void>;
@@ -44,6 +64,7 @@ type Ctx = {
 const notSignedIn = () => Promise.reject(new Error("Not signed in"));
 const EMPTY: OutboxItem[] = [];
 const NO_IDS: Record<string, string> = {};
+const NO_COUNTS: Record<string, number> = {};
 /** Outside the provider (component tests): nothing queued, nothing to do. */
 const INERT: Ctx = {
   items: EMPTY,
@@ -54,6 +75,8 @@ const INERT: Ctx = {
   loadError: false,
   queueQuery: notSignedIn,
   queueFeedback: notSignedIn,
+  queueTurn: notSignedIn,
+  sentTurns: {},
   discard: async () => {},
   clearMine: async () => {},
   syncNow: () => {},
@@ -69,6 +92,7 @@ type Mine = Who & {
   loaded: boolean;
   loadError: boolean;
   resolved: Record<string, string>;
+  sentTurns: Record<string, number>;
 };
 
 /** The owner, once known; queueing waits on it right after sign-in. */
@@ -132,6 +156,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
   const owner = cur?.owner ?? null;
   const items = cur?.items ?? EMPTY;
   const resolved = cur?.resolved ?? NO_IDS;
+  const sentTurns = cur?.sentTurns ?? NO_COUNTS;
   const loaded = username === null || (cur?.loaded ?? false);
   const loadError = cur?.loadError ?? false;
 
@@ -159,6 +184,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
         loaded: true,
         loadError: failed,
         resolved: m?.username === w.username ? m.resolved : {},
+        sentTurns: m?.username === w.username ? m.sentTurns : {},
       }));
     return list;
   }, []);
@@ -200,7 +226,14 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
       setMine((m) =>
         m?.username === username && m.loaded
           ? m
-          : { ...w, items: [], loaded: false, loadError: false, resolved: {} },
+          : {
+              ...w,
+              items: [],
+              loaded: false,
+              loadError: false,
+              resolved: {},
+              sentTurns: {},
+            },
       );
       const list = await load(w);
       if (on) restore(list);
@@ -228,9 +261,21 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
       do {
         again.current = false;
         const list = await box.list(w.owner);
+        // At most one waiting turn per consultation is ever sent: a second
+        // one (two tabs racing on a browser without Web Locks) would be
+        // asked without seeing the first one's answer. It is kept, marked
+        // as not sent, for the clinician to delete.
+        const turnRoots = new Set<string>();
         for (const item of list) {
           if (stale() || !navigator.onLine) return;
           if (item.status === "failed") continue;
+          if (item.kind === "turn") {
+            if (turnRoots.has(item.payload.rootId)) {
+              await box.markFailed(item.id, "rejected");
+              continue;
+            }
+            turnRoots.add(item.payload.rootId);
+          }
           try {
             if (item.kind === "query") {
               const { q, localId } = item.payload;
@@ -252,6 +297,26 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
               setMine((m) =>
                 m?.username === w.username
                   ? { ...m, resolved: { ...m.resolved, [localId]: query_id } }
+                  : m,
+              );
+            } else if (item.kind === "turn") {
+              const { rootId, turn } = item.payload;
+              const created = await getClient().createTurn(rootId, turn, {
+                idempotencyKey: item.idempotencyKey,
+              });
+              if (stale()) return;
+              session.noteTurn(rootId, created?.turn_no);
+              await box.remove(item.id);
+              if (stale()) return;
+              setMine((m) =>
+                m?.username === w.username
+                  ? {
+                      ...m,
+                      sentTurns: {
+                        ...m.sentTurns,
+                        [rootId]: (m.sentTurns[rootId] ?? 0) + 1,
+                      },
+                    }
                   : m,
               );
             } else {
@@ -277,6 +342,14 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
             ) {
               stop = true;
               break;
+            }
+            if (item.kind === "turn") {
+              // The previous turn is still running, or a send with this
+              // item's key is still in flight (409 `conflict`): wait, and
+              // try again at the next trigger (the item stays waiting).
+              if (isRetryableTurnRefusal(e)) continue;
+              await box.markFailed(item.id, turnFailureOf(e));
+              continue;
             }
             if (item.kind === "feedback") {
               // Rejected feedback can't be edited: drop it, and say so.
@@ -339,6 +412,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
       items,
       syncing,
       resolved,
+      sentTurns,
       ready: owner !== null,
       loaded,
       loadError,
@@ -353,6 +427,22 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
         await load(w);
         setKick((n) => n + 1);
         return localId;
+      },
+      async queueTurn(rootId, turn, latestFinished, idempotencyKey) {
+        const w = await (who.current ??= ownerWait()).promise;
+        // The check and the add run under one lock, across this tab's
+        // clicks and every other tab: never two waiting turns of a thread.
+        await withTurnLock(async () => {
+          const refused = turnQueueRefusal(
+            rootId,
+            latestFinished,
+            await box.list(w.owner),
+          );
+          if (refused) throw new TurnQueueError(refused);
+          await box.add(w.owner, "turn", { rootId, turn }, idempotencyKey);
+        });
+        await load(w);
+        setKick((n) => n + 1);
       },
       async queueFeedback(f, idempotencyKey) {
         const w = await (who.current ??= ownerWait()).promise;
@@ -376,9 +466,58 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
       },
       syncNow: () => setKick((n) => n + 1),
     }),
-    [items, syncing, resolved, owner, loaded, loadError, load],
+    [items, syncing, resolved, sentTurns, owner, loaded, loadError, load],
   );
   return <OutboxCtx.Provider value={value}>{children}</OutboxCtx.Provider>;
+}
+
+/**
+ * A waiting turn's refusal that only means "not yet": the thread is busy
+ * (409 `thread_busy`), or a send with the same Idempotency-Key is still in
+ * flight (409 `conflict`). The item stays waiting and is tried again.
+ */
+export function isRetryableTurnRefusal(e: unknown): boolean {
+  return (
+    e instanceof ApiError &&
+    e.status === 409 &&
+    (e.code === "thread_busy" || e.code === "conflict")
+  );
+}
+
+/** This tab's queue of turn checks, when the browser has no Web Locks. */
+let localTurnLock: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs `fn` alone: across tabs with the Web Locks API (one lock name for
+ * every thread, so nothing about the consultation is in its name), and
+ * always within this tab.
+ */
+export function withTurnLock<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  const run = (): Promise<T> =>
+    locks?.request
+      ? (locks.request("mhai-outbox-turns", () => fn()) as Promise<T>)
+      : fn();
+  const next = localTurnLock.then(run, run);
+  localTurnLock = next.catch(() => {});
+  return next;
+}
+
+/**
+ * Why core refused a waiting turn (design §4.7): the thread takes no more
+ * turns (closed, a cloud route, or gone), the details asked for changed, or
+ * anything else. A code only, never text of the turn.
+ */
+function turnFailureOf(e: unknown): TurnFailure {
+  if (!(e instanceof ApiError)) return "rejected";
+  if (
+    e.code === "thread_closed" ||
+    e.code === "route_unsupported" ||
+    e.status === 404
+  )
+    return "thread_closed";
+  if (e.code === "clarification_mismatch") return "clarification_mismatch";
+  return "rejected";
 }
 
 /** The offline outbox; inert (nothing queued) outside OutboxProvider. */

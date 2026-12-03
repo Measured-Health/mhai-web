@@ -10,6 +10,7 @@ import {
 } from "@/lib/api/draft-schema";
 import { LOOKUP_IN, readLookup } from "@/lib/api/lookup-schema";
 import { QUERY_CREATE_SCHEMA } from "@/lib/api/query-schema";
+import { RATING_SCHEMA, TURN_CREATE_SCHEMA } from "@/lib/api/turn-schema";
 import {
   NO_DRILL_FILTERS,
   PATIENTS_QUERY,
@@ -39,6 +40,7 @@ const ALLOWED = new Set([
   "me",
   "analysis",
   "patients",
+  "clarifications",
 ]);
 // Anything else (HEAD, OPTIONS...) never reaches a read or write branch. PUT
 // is for `me/draft` only (shapeAllowed).
@@ -488,6 +490,36 @@ const isDraft = (method: string, path: string[]) =>
   path[1] === "draft" &&
   (method === "GET" || method === "PUT" || method === "DELETE");
 
+const QUERY_READS = new Set(["result", "thread"]);
+
+/**
+ * A question and its consultation, exactly the shapes the clinical client
+ * uses: `POST queries`; `GET queries/{id}`, `queries/{id}/result` and (core
+ * 1.51.0) `queries/{id}/thread`; `POST queries/{id}/turns`. Nothing else.
+ */
+function queryShape(method: string, path: string[]): boolean {
+  const [, id, sub] = path;
+  if (path.length === 1) return method === "POST";
+  if (path.length === 2) return method === "GET" && id !== "turns";
+  if (path.length !== 3 || QUERY_READS.has(id ?? "") || id === "turns")
+    return false;
+  return method === "GET" ? QUERY_READS.has(sub ?? "") : sub === "turns";
+}
+
+/** `POST clarifications/{id}/rating` (core 1.51.0): "Was this needed?". */
+const isRating = (method: string, path: string[]) =>
+  method === "POST" &&
+  path.length === 3 &&
+  path[0] === "clarifications" &&
+  path[2] === "rating";
+
+/** `POST queries/{id}/turns`: a follow-up or the details MHAI asked for. */
+const isTurn = (method: string, path: string[]) =>
+  method === "POST" &&
+  path.length === 3 &&
+  path[0] === "queries" &&
+  path[2] === "turns";
+
 /** Only the shapes the clients use (Plans 3, 4 and 5a). */
 function shapeAllowed(method: string, path: string[]): boolean {
   if (!METHODS.has(method)) return false;
@@ -500,6 +532,8 @@ function shapeAllowed(method: string, path: string[]): boolean {
   // Clinical calls only read and post (Plans 1–3).
   if (method !== "GET" && method !== "POST") return false;
   const [first, second, third] = path;
+  if (first === "queries") return queryShape(method, path);
+  if (first === "clarifications") return isRating(method, path);
   if (first === "corrections") {
     if (method === "GET")
       return (
@@ -593,11 +627,14 @@ async function handle(req: Request, ctx: RouteContext<"/api/v1/[...path]">) {
   // An aggregate read's query, checked before anything goes upstream.
   const queryProblem = analysisQueryProblem(req, path);
   if (queryProblem) return json(422, { code: queryProblem });
-  // A named list records a view: never sent upstream without a valid key.
+  // A named list records a view, a turn starts a pipeline run and a rating
+  // is audited: never sent upstream without a valid key.
   const key = req.headers.get("idempotency-key");
   if (
     req.method === "POST" &&
-    path[0] === "analysis" &&
+    (path[0] === "analysis" ||
+      isTurn(req.method, path) ||
+      isRating(req.method, path)) &&
     !(key && IDEMPOTENCY_KEY.test(key))
   )
     return json(422, { code: "invalid" });
@@ -641,6 +678,15 @@ async function handle(req: Request, ctx: RouteContext<"/api/v1/[...path]">) {
       const q = QUERY_CREATE_SCHEMA.safeParse(parseJson(text));
       if (!q.success) return json(422, { code: "validation_failed" });
       body = JSON.stringify(q.data);
+      type = "application/json";
+    } else if (isTurn(req.method, path) || isRating(req.method, path)) {
+      // A turn or a rating (core 1.51.0), checked strictly before upstream:
+      // only the checked body is forwarded.
+      const t = (
+        isTurn(req.method, path) ? TURN_CREATE_SCHEMA : RATING_SCHEMA
+      ).safeParse(parseJson(text));
+      if (!t.success) return json(422, { code: "validation_failed" });
+      body = JSON.stringify(t.data);
       type = "application/json";
     } else if (draft && req.method === "PUT") {
       // `{fields, patient_id?}` only, within core's limits; never empty.
