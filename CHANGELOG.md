@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **A sent question no longer comes back as a kept draft.** Sending cleared the form but left the 5-second auto-save timer running, so it saved the sent question again after the page moved on, and a reload showed "We kept the question you were writing when you were signed out" with it. Sending (and saving to send offline) now discards the draft and its pending save. Seen on the live site on 3 Dec.
+
+### Fixed
+
 - **Settings: the follow-up questions part is read on its own.** Core
   1.51.0's `interactive` block and its five choice lists were read with the
   rest of the settings reply, so a block that was half there, inconsistent

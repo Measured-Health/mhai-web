@@ -6,6 +6,7 @@ import { Providers } from "@/app/providers";
 import type { QueryCreateIn } from "@/lib/api/contract";
 import { ApiError } from "@/lib/api/errors";
 import { __mockDraft, __seedMockDraft } from "@/lib/api/draft-mock-store";
+import { SAVE_AFTER_MS } from "@/lib/drafts/draft-context";
 import {
   askFromAlert,
   patientFromAlert,
@@ -896,6 +897,25 @@ describe("Home after a sign-out (draft autosave, core 1.49.0)", () => {
       expect(__mockDraft(TEST_USER.username)).toBeUndefined(),
     );
   });
+
+  it("a question typed then sent doesn't come back as a kept draft", async () => {
+    __seedMockDraft(TEST_USER.username, { fields: FIELDS });
+    await signedIn();
+    await screen.findByText(
+      "We kept the question you were writing when you were signed out",
+    );
+    await userEvent.type(screen.getByLabelText(/^Clinical question/), " Now?");
+    // The typing schedules a save; sending must cancel it, not let it land
+    // after the page has moved on.
+    await userEvent.click(screen.getByRole("button", { name: /Analyse/ }));
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/c/q2"));
+    await new Promise((r) => setTimeout(r, SAVE_AFTER_MS + 1_000));
+    // Only this question is checked: an earlier test's page can still save
+    // its own draft into the shared mock store while this one waits.
+    expect(
+      __mockDraft(TEST_USER.username)?.fields.question ?? "",
+    ).not.toContain("Now?");
+  }, 15_000);
 
   it("no draft: a fresh form and no notice", async () => {
     await signedIn();

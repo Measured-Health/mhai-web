@@ -258,6 +258,9 @@ function Home({
           if (link) session.update(query_id, { patient: link });
           // A new consultation started: the sign-out notice goes.
           dismissNotice();
+          // Sent: the saved draft goes, and its pending save with it, so
+          // the question doesn't come back as "kept" after a reload.
+          draft.discard();
           restart(emptyForm);
           submit.reset();
           router.push(`/c/${query_id}`);
@@ -449,6 +452,8 @@ function Home({
                         return;
                       }
                       await save(q);
+                      // Saved to send when online: no longer a draft.
+                      draft.discard();
                       return;
                     }
                   } catch {
