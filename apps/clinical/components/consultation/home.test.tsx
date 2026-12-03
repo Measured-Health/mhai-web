@@ -910,7 +910,11 @@ describe("Home after a sign-out (draft autosave, core 1.49.0)", () => {
     await userEvent.click(screen.getByRole("button", { name: /Analyse/ }));
     await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/c/q2"));
     await new Promise((r) => setTimeout(r, SAVE_AFTER_MS + 1_000));
-    expect(__mockDraft(TEST_USER.username)).toBeUndefined();
+    // Only this question is checked: an earlier test's page can still save
+    // its own draft into the shared mock store while this one waits.
+    expect(
+      __mockDraft(TEST_USER.username)?.fields.question ?? "",
+    ).not.toContain("Now?");
   }, 15_000);
 
   it("no draft: a fresh form and no notice", async () => {
