@@ -1,3 +1,4 @@
+import type { Citation } from "@/lib/api/contract";
 import type { ResultView } from "@/lib/result-view";
 import { sourceStatus, type SourceStatus } from "@/lib/labels";
 import type { parseBody } from "../result/parse-body";
@@ -32,7 +33,20 @@ export interface ExportModel {
   /** Null for review results and when the API returned no score. */
   confidence: { label: string; bars: number } | null;
   summary: string;
-  steps: { n: number; text: string; redacted: boolean; ref: number | null }[];
+  /** The sources the summary cites, by their number in `sources`. */
+  summaryRefs: number[];
+  /**
+   * The steps, numbered through; `group` is the step's heading in the
+   * step-by-step format ("Assess"), null otherwise. `refs` are the sources
+   * it cites, by their number in `sources`.
+   */
+  steps: {
+    n: number;
+    text: string;
+    redacted: boolean;
+    refs: number[];
+    group: string | null;
+  }[];
   sources: { n: number; title: string; status: SourceStatus }[];
   safety: { verified: number; total: number; consistentReasoning: boolean };
   disclaimer: string;
@@ -44,6 +58,12 @@ export function toExportModel(
   parsed: ReturnType<typeof parseBody>,
 ): ExportModel {
   const titles = view.sources.map((s) => s.title);
+  // A source's number, once each; a check with no listed source has none.
+  const refsOf = (cs: Citation[]) => [
+    ...new Set(
+      cs.map((c) => titles.indexOf(c.source_title) + 1).filter((n) => n > 0),
+    ),
+  ];
   return {
     banner: view.banner
       ? { title: view.banner.title, body: view.banner.body }
@@ -54,16 +74,17 @@ export function toExportModel(
     icd10: view.icd10,
     confidence: view.kind === "review" ? null : view.confidence,
     summary: parsed.summary,
+    summaryRefs: refsOf(parsed.summaryCitations),
     steps: parsed.steps.map((s, i) => {
-      const redacted = s.citation
-        ? sourceStatus(s.citation.action) === "removed"
-        : false;
-      const idx = s.citation ? titles.indexOf(s.citation.source_title) : -1;
+      const redacted = s.citations.some(
+        (c) => sourceStatus(c.action) === "removed",
+      );
       return {
         n: i + 1,
         text: redacted ? REDACTED_STEP : s.text,
         redacted,
-        ref: !redacted && idx >= 0 ? idx + 1 : null,
+        refs: redacted ? [] : refsOf(s.citations),
+        group: s.group,
       };
     }),
     sources: view.sources.map((s, i) => ({

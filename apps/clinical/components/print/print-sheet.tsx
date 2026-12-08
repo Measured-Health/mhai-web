@@ -172,12 +172,24 @@ function PrintAnswer({ m }: { m: ExportModel }) {
           {"▯".repeat(5 - m.confidence.bars)} {m.confidence.label}
         </p>
       )}
-      {m.summary && <p className="mt-3">{m.summary}</p>}
+      {m.summary && (
+        <p className="mt-3">
+          {m.summary}
+          {m.summaryRefs.length > 0 && (
+            <sup> {m.summaryRefs.map((r) => `[${r}]`).join(" ")}</sup>
+          )}
+        </p>
+      )}
       <ol className="my-3 list-decimal pl-5">
-        {m.steps.map((s) => (
-          <li key={s.n}>
+        {m.steps.map((s, i) => (
+          <li key={s.n} value={s.n}>
+            {s.group && s.group !== m.steps[i - 1]?.group && (
+              <span className="-ml-5 mt-2 block font-bold">{s.group}</span>
+            )}
             {s.text}
-            {s.ref && <sup> [{s.ref}]</sup>}
+            {s.refs.length > 0 && (
+              <sup> {s.refs.map((r) => `[${r}]`).join(" ")}</sup>
+            )}
           </li>
         ))}
       </ol>
