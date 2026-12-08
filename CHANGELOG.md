@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Answers in the step-by-step format read as steps, not raw text.** Our own model answers "ANSWER: STEP 1 - ASSESS: … [KB#6500003]. STEP 2 - MANAGE: …", and the app showed it as one paragraph with the tags in it (doctors' evaluation, 3 Dec). Each step is now a numbered item under its heading (Assess, Manage, Avoid, Dose, Monitor, Advise), on screen, in Copy and in print, with the words unchanged. Knowledge-base tags never show as text in any answer: each links its sentence to the check of that claim (by source and claim), shown as the usual citation chip, and a tag with no check of its claim shows none. A claim removed by the checks is still struck through on screen and "[removed by safety checks]" in Copy and print.
+
 - **A sent question no longer comes back as a kept draft.** Sending cleared the form but left the 5-second auto-save timer running, so it saved the sent question again after the page moved on, and a reload showed "We kept the question you were writing when you were signed out" with it. Sending (and saving to send offline) now discards the draft and its pending save. Seen on the live site on 3 Dec.
 
 ### Fixed
