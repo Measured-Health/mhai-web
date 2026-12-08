@@ -68,6 +68,7 @@ export function wireThread(turns: Wire[], over: Wire = {}): Wire {
       clarify_rounds: 2,
       open_hours: 12,
       max_question: 1000,
+      turns_per_hour: 30,
     },
     turns,
     ...over,

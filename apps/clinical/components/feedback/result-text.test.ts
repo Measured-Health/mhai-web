@@ -83,4 +83,32 @@ describe("resultAsText", () => {
       expect(t).toContain("Decision support only.");
     }
   });
+  it("copies the step-by-step format as headed, numbered steps with source numbers, never raw tags", () => {
+    const claim = "STEP 2 - MANAGE: Give oral fluids [KB#6500003].";
+    const r: ClinicalResultOut = {
+      ...FIXTURES.high,
+      response_text: `ANSWER: STEP 1 - ASSESS: Check the temperature [KB#6500003]. ${claim}`,
+      citations: [
+        {
+          ...FIXTURES.high.citations[0]!,
+          chunk_id: "KB#6500003",
+          source_title: "Synthetic fever guideline",
+          claim_text: claim,
+          action: "PASS",
+        },
+      ],
+    };
+    const t = text(r);
+    expect(t).toContain(
+      [
+        "Recommended next steps:",
+        "Assess:",
+        "1. Check the temperature.",
+        "Manage:",
+        "2. Give oral fluids. [1]",
+      ].join("\n"),
+    );
+    expect(t).toContain("[1] Synthetic fever guideline");
+    expect(t).not.toMatch(/KB#|STEP \d|ANSWER:/);
+  });
 });

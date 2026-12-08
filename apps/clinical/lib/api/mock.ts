@@ -379,6 +379,7 @@ export function createMockClient({
         clarify_rounds: 2,
         open_hours: 12,
         max_question: 1000,
+        turns_per_hour: 30,
       },
       turns: turns.map((j) => {
         const status = statusOf(j);

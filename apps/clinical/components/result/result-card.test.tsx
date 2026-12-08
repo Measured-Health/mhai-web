@@ -242,6 +242,33 @@ describe("ResultCard, contract v1.2.0", () => {
     expect(screen.queryByText(/^Drafted by/)).toBeNull();
     expect(screen.queryByText(/were masked/)).toBeNull();
   });
+  it("shows the step-by-step format as headed, numbered steps with citation chips", () => {
+    const claim = "STEP 2 - MANAGE: Give oral fluids [KB#6500003].";
+    renderFor({
+      ...FIXTURES.high,
+      response_text: `ANSWER: STEP 1 - ASSESS: Check the temperature [KB#6500003]. ${claim}`,
+      citations: [
+        {
+          ...FIXTURES.high.citations[0]!,
+          chunk_id: "KB#6500003",
+          source_title: "Synthetic fever guideline",
+          claim_text: claim,
+          action: "PASS",
+        },
+      ],
+    });
+    expect(screen.getByRole("heading", { name: "Assess" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Manage" })).toBeInTheDocument();
+    const lists = screen.getAllByRole("list");
+    expect(lists[1]).toHaveAttribute("start", "2");
+    expect(screen.getByText("Check the temperature.")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Verified: Synthetic fever guideline",
+      }),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/KB#|STEP \d|ANSWER:/);
+  });
 });
 
 describe("ResultCard, escalations (core 1.53.0 escalation_reasons)", () => {
