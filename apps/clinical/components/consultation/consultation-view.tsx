@@ -14,6 +14,7 @@ import {
   useThread,
 } from "@/lib/queries";
 import { toResultView } from "@/lib/result-view";
+import { editHref } from "@/lib/edit-link";
 import { completeness, knownLastTurn } from "@/lib/thread/complete";
 import { LATER_MISSING } from "@/lib/thread/wording";
 import { useSession } from "@/lib/session-store";
@@ -253,7 +254,7 @@ export function ConsultationView({ id }: { id: string }) {
                   onSuccess: ({ query_id }) => router.replace(`/c/${query_id}`),
                 })
               }
-              onEdit={() => router.push(`/?edit=${id}`)}
+              onEdit={() => router.push(editHref(id))}
             />
           ) : done ? (
             <>
@@ -270,6 +271,7 @@ export function ConsultationView({ id }: { id: string }) {
                   <ResultCard
                     view={view}
                     parsed={parsed}
+                    onEdit={() => router.push(editHref(id))}
                     actions={
                       <FeedbackBar
                         ref={fbRef}

@@ -39,6 +39,7 @@ vi.mock("@/lib/api/lookup", () => ({
 }));
 
 import Page from "@/app/(clinical)/(clinician)/page";
+import { EDIT_NOTE } from "@/lib/edit-link";
 import { AppShell } from "@/components/shell/app-shell";
 
 const QUERY: QueryCreateIn = {
@@ -149,6 +150,30 @@ describe("Home", () => {
     expect(screen.getByLabelText(/^Specialty area/)).toHaveValue("Emergency");
     expect(screen.getByLabelText(/^Medical history/)).toHaveValue("Smoker");
     expect(screen.getByRole("radio", { name: "Male" })).toBeChecked();
+  });
+
+  it("Edit and resend: says so, refills exactly what was entered, and the corrected question replaces the form in the history", async () => {
+    search = new URLSearchParams("edit=q1&n=3");
+    await mount(
+      <Seeded>
+        <Page />
+      </Seeded>,
+    );
+    expect(
+      screen.getByRole("heading", { name: "Correct what you entered" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(EDIT_NOTE)).toBeInTheDocument();
+    const age = screen.getByLabelText(/^Age/);
+    await userEvent.clear(age);
+    await userEvent.type(age, "45");
+    await userEvent.click(screen.getByRole("button", { name: /Analyse/ }));
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/c/q2"));
+    expect(push).not.toHaveBeenCalledWith("/c/q2");
+    // Exactly what was entered, with the one correction.
+    expect(createQuery).toHaveBeenCalledWith(
+      { ...QUERY, patient_data: { ...QUERY.patient_data, age: 45 } },
+      expect.anything(),
+    );
   });
 
   it("offline, Analyse saves the question and shows Waiting to send in place", async () => {

@@ -1,10 +1,11 @@
 "use client";
 import { useId, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronUp, Copy } from "lucide-react";
+import { ChevronDown, ChevronUp, Copy, Pencil } from "lucide-react";
 import { sourceStatus } from "@/lib/labels";
 import type { ResultView } from "@/lib/result-view";
 import { REDUCED_ACCURACY, REVIEW_EYEBROW } from "../feedback/export-model";
 import { Banner } from "@mhai/ui/banner";
+import { Button } from "@mhai/ui/button";
 import { ConfidencePill } from "../ui/confidence-pill";
 import { useToast } from "@mhai/ui/toast";
 import { CitationTag } from "./citation-tag";
@@ -22,11 +23,14 @@ export function ResultCard({
   parsed,
   actions,
   feedback,
+  onEdit,
 }: {
   view: ResultView;
   parsed: ParsedBody;
   actions?: ReactNode;
   feedback?: ReactNode;
+  /** "Edit and resend": the form, pre-filled with what was entered. */
+  onEdit?: () => void;
 }) {
   const toast = useToast();
   // An escalated answer's draft starts closed (owner's decision, 1 Dec).
@@ -176,6 +180,15 @@ export function ResultCard({
           </div>
         )}
         {feedback}
+        {onEdit && (
+          <p className="mt-4 flex flex-wrap items-center gap-2 text-[13px] text-ink-3">
+            Entered something wrong?
+            <Button type="button" size="sm" variant="soft" onClick={onEdit}>
+              <Pencil aria-hidden className="size-4" />
+              Edit and resend
+            </Button>
+          </p>
+        )}
         <p className="mt-3 flex gap-3.5 font-mono text-[11.5px] text-ink-3">
           <span>Completed in {view.seconds} s</span>
           {n > 0 && <span>{n === 1 ? "1 source" : `${n} sources`}</span>}

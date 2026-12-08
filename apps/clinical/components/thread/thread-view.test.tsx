@@ -366,7 +366,9 @@ describe("the result screen as a thread", () => {
         screen.getByRole("button", { name: /Start a new consultation/ }),
       );
       // The pre-filled form from the first question's own typed case.
-      expect(push).toHaveBeenCalledWith("/?edit=root-1");
+      expect(push).toHaveBeenCalledWith(
+        expect.stringMatching(/^\/\?edit=root-1&n=\d+$/),
+      );
     },
   );
 });
