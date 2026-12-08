@@ -52,9 +52,13 @@ test("details asked, answered, then a follow-up in the same consultation", async
     .fill("Is that safe with low potassium?");
   await page.getByRole("button", { name: /^Send$/ }).click();
   const follow = page.getByRole("region", { name: "Follow-up" });
+  // The escalated draft starts closed; opened, it is labelled as such.
+  await follow
+    .getByRole("button", { name: "Show the unverified draft" })
+    .click({ timeout: 30_000 });
   await expect(
     follow.getByText("Possible assessment · not verified"),
-  ).toBeVisible({ timeout: 30_000 });
+  ).toBeVisible();
   await expect(follow.getByText("Asked after: answer 1")).toBeVisible();
   await expect(follow.getByRole("status", { name: /confidence/i })).toHaveCount(
     0,
