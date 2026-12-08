@@ -47,6 +47,30 @@ export class NotEligibleError extends ApiError {
   }
 }
 
+/**
+ * 429 `rate_limited` with the time a slot frees (core 1.52.0: a follow-up
+ * past the clinician's questions an hour; the BFF passes `Retry-After` on
+ * as `retry_after`, 1 to 3600 seconds). `at` is when, in epoch ms, or null
+ * when core didn't say.
+ */
+export class RateLimitedError extends ApiError {
+  readonly at: number | null;
+  constructor(retryAfter: unknown, now = Date.now()) {
+    super(429, "rate_limited");
+    this.name = "RateLimitedError";
+    this.at =
+      typeof retryAfter === "number" &&
+      Number.isInteger(retryAfter) &&
+      retryAfter >= 1 &&
+      retryAfter <= 3600
+        ? now + retryAfter * 1000
+        : null;
+  }
+}
+
+export const isRateLimited = (e: unknown): boolean =>
+  e instanceof ApiError && e.status === 429;
+
 /** The refusal for a non-2xx reply: its code, plus the people for `not_eligible*`. */
 export function refusal(
   status: number,
@@ -58,5 +82,7 @@ export function refusal(
     (code === "not_eligible" || code === "not_eligible_platform")
   )
     return new NotEligibleError(code, data ?? {});
+  if (status === 429 && code === "rate_limited")
+    return new RateLimitedError(data?.retry_after);
   return new ApiError(status, code);
 }

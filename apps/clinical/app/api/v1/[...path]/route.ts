@@ -266,7 +266,8 @@ function withNewBackupCode(upstream: Response, out: Response): Response {
 
 /**
  * A refusal's body: the problem code only, except where the live clients
- * need more, each checked: an alert's who and when on a 409
+ * need more, each checked: a follow-up's `retry_after` on a 429
+ * `rate_limited`, an alert's who and when on a 409
  * `already_handled`, and a letter upload's refused people on a 422 (ids for
  * `not_eligible`, emails for `not_eligible_platform`).
  */
@@ -274,8 +275,22 @@ function refusal(
   status: number,
   path: string[],
   p: Record<string, unknown> | null,
+  retryAfter: string | null = null,
 ): object {
   const code = typeof p?.code === "string" ? p.code : "error";
+  // A follow-up past the clinician's questions an hour (core 1.52.0): when
+  // a slot frees, from `Retry-After`, whole seconds of 1 to 3600 only.
+  if (
+    status === 429 &&
+    code === "rate_limited" &&
+    path[0] === "queries" &&
+    path[2] === "turns" &&
+    retryAfter !== null &&
+    /^\d{1,4}$/.test(retryAfter)
+  ) {
+    const n = Number(retryAfter);
+    if (n >= 1 && n <= 3600) return { code, retry_after: n };
+  }
   if (status === 409 && code === "already_handled" && path[0] === "alerts")
     return { code, ...handledFields(p) };
   if (status === 422 && path[0] === "hospital" && path[1] === "clearances") {
@@ -752,7 +767,10 @@ async function handle(req: Request, ctx: RouteContext<"/api/v1/[...path]">) {
     > | null;
     return withNewBackupCode(
       res,
-      json(res.status, refusal(res.status, path, p)),
+      json(
+        res.status,
+        refusal(res.status, path, p, res.headers.get("Retry-After")),
+      ),
     );
   }
   if (files) {

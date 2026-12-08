@@ -203,7 +203,11 @@ export function TurnBody({
         clarification={turn.clarification}
         canAnswer={canAnswer}
         sending={create.isPending}
-        sendError={create.isError ? turnErrorText(create.error) : null}
+        sendError={
+          create.isError
+            ? turnErrorText(create.error, thread.turnsPerHour)
+            : null
+        }
         sent={create.isSuccess ? (create.data?.status ?? null) : null}
         waitingHere={waitingHere}
         onSubmit={(t: TurnCreateIn) => create.send(t, true)}
@@ -430,7 +434,7 @@ export function Composer({
         {create.isError && (
           <div className="mt-3">
             <Banner tone="bad" title="Follow-up not sent">
-              {turnErrorText(create.error)}
+              {turnErrorText(create.error, thread.turnsPerHour)}
             </Banner>
           </div>
         )}

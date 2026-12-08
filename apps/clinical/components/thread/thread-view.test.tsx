@@ -6,6 +6,8 @@ import { Providers } from "@/app/providers";
 import { TEST_USER } from "@/tests/auth-wrapper";
 import type { ClinicalResultOut, QueryCreateIn } from "@/lib/api/contract";
 import { ApiError } from "@/lib/api/errors";
+import { RateLimitedError } from "@mhai/api-client/errors";
+import { clock } from "@/lib/thread/wording";
 import { FIXTURES } from "@/lib/api/fixtures";
 import { readThread, type Thread } from "@/lib/thread/read";
 import { useSession, type SessionItem } from "@/lib/session-store";
@@ -216,6 +218,24 @@ describe("the result screen as a thread", () => {
         { idempotencyKey: expect.any(String) },
       ),
     );
+  });
+
+  it("past the hourly limit: says the limit and when to try again, and keeps nothing on this device", async () => {
+    const now = Date.parse("2026-12-08T14:00:00Z");
+    createTurn.mockRejectedValue(new RateLimitedError(1200, now));
+    mount(wireThread([wireTurn(0)]));
+    const box = await screen.findByLabelText("Ask a follow-up");
+    await userEvent.type(box, "And if she weighs 12 kg?");
+    await userEvent.click(screen.getByRole("button", { name: /^Send$/ }));
+    expect(
+      await screen.findByText(
+        `You've reached this hospital's limit of 30 questions per hour; try again after ${clock(now + 1_200_000)}.`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Saved on this device")).toBeNull();
+    expect(screen.queryByText(/sent automatically/)).toBeNull();
+    // What was typed stays, to send later.
+    expect(box).toHaveValue("And if she weighs 12 kg?");
   });
 
   it("while a turn runs: the progress view, and the composer disabled with the reason", async () => {

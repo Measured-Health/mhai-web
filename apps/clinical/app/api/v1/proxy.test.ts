@@ -3042,6 +3042,35 @@ describe("interactive consultations (core 1.51.0): exact shapes, checked bodies"
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["1200", { code: "rate_limited", retry_after: 1200 }],
+    ["1", { code: "rate_limited", retry_after: 1 }],
+    // Anything but whole seconds of 1 to 3600 is dropped: the code only.
+    ["0", { code: "rate_limited" }],
+    ["3601", { code: "rate_limited" }],
+    ["12.5", { code: "rate_limited" }],
+    ["Wed, 21 Oct 2026 07:28:00 GMT", { code: "rate_limited" }],
+    [null, { code: "rate_limited" }],
+  ])(
+    "a follow-up past the hourly limit (Retry-After %s) keeps only when to try again",
+    async (header, want) => {
+      await session();
+      fetchMock.mockResolvedValueOnce(
+        Response.json(
+          { code: "rate_limited", detail: "Fixed text", request_id: "r1" },
+          {
+            status: 429,
+            headers: header === null ? {} : { "Retry-After": header },
+          },
+        ),
+      );
+      const body = { kind: "follow_up", question: "What if she is pregnant?" };
+      const res = await POST(keyed(body), ctx("queries", "q1", "turns"));
+      expect(res.status).toBe(429);
+      expect(await res.json()).toEqual(want);
+    },
+  );
+
   it("forwards a rating, and refuses anything but needed or not_needed", async () => {
     await session();
     fetchMock.mockResolvedValueOnce(
