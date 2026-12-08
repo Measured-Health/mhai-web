@@ -48,7 +48,7 @@ export class NotEligibleError extends ApiError {
 }
 
 /**
- * 429 `rate_limited` with the time a slot frees (core 1.52.0: a follow-up
+ * 429 `rate_limited` with the time a slot frees (core 1.53.0: a follow-up
  * past the clinician's questions an hour; the BFF passes `Retry-After` on
  * as `retry_after`, 1 to 3600 seconds). `at` is when, in epoch ms, or null
  * when core didn't say.

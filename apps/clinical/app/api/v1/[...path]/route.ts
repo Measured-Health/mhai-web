@@ -278,7 +278,7 @@ function refusal(
   retryAfter: string | null = null,
 ): object {
   const code = typeof p?.code === "string" ? p.code : "error";
-  // A follow-up past the clinician's questions an hour (core 1.52.0): when
+  // A follow-up past the clinician's questions an hour (core 1.53.0): when
   // a slot frees, from `Retry-After`, whole seconds of 1 to 3600 only.
   if (
     status === 429 &&

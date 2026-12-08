@@ -103,7 +103,7 @@ export interface Thread {
   clarificationsLeft: number;
   maxQuestion: number;
   /**
-   * Core 1.52.0: the clinician's questions an hour (the hospital's
+   * Core 1.53.0: the clinician's questions an hour (the hospital's
    * setting), or null when core didn't say. Only for the refusal's words.
    */
   turnsPerHour: number | null;
