@@ -1,4 +1,5 @@
 import type { Citation } from "@/lib/api/contract";
+import { differsFromEarlier } from "@/lib/result-view";
 
 export interface ParsedStep {
   text: string;
@@ -9,6 +10,11 @@ export interface ParsedStep {
   citations: Citation[];
   /** The step's heading in the step-by-step format ("Assess"); null otherwise. */
   group: string | null;
+  /**
+   * "Differs from the earlier answer" (core 1.52.0): set only on a
+   * follow-up's step when one of its checks says `changed_from_earlier`.
+   */
+  differs?: true;
 }
 
 export interface ParsedBody {
@@ -136,10 +142,30 @@ function parseSteps(text: string, checks: Citation[]): ParsedBody | null {
  * Knowledge-base tags (`[KB#…]`) never show as text: each one links its
  * sentence to the checks of the claims it makes, by source and claim, and
  * those show as the usual citation chips. The words are never changed.
+ *
+ * `followUp`: this is a later turn of a consultation (turn 1 or later). Only
+ * there may a step carry `differs` ("Differs from the earlier answer",
+ * core 1.52.0): a first question has no earlier answer to differ from.
  */
-export function parseBody(text: string, citations: Citation[]): ParsedBody {
-  const steps = parseSteps(text, citations);
-  if (steps) return steps;
+export function parseBody(
+  text: string,
+  citations: Citation[],
+  followUp = false,
+): ParsedBody {
+  const body = parseSteps(text, citations) ?? parseLines(text, citations);
+  if (!followUp) return body;
+  return {
+    ...body,
+    steps: body.steps.map((s) =>
+      s.citations.some(differsFromEarlier)
+        ? { ...s, differs: true as const }
+        : s,
+    ),
+  };
+}
+
+/** The bullet format: summary lines, then "- " steps. */
+function parseLines(text: string, citations: Citation[]): ParsedBody {
   const lines = text
     .split("\n")
     .map((l) => l.trim())

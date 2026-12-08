@@ -28,6 +28,11 @@ interface Entry {
   idempotencyKey: string;
   status: Status;
   error?: string;
+  /**
+   * A waiting turn refused with 409 `conflict` (its Idempotency-Key is held
+   * by a send that hasn't finished): how many times, and since when.
+   */
+  conflicts?: { tries: number; since: number };
   sealed: Sealed;
 }
 export type OutboxItem = {
@@ -81,18 +86,32 @@ export class TurnQueueError extends Error {
  * (a code only, never text of the turn), and what the screen says.
  */
 export type TurnFailure =
-  "thread_closed" | "clarification_mismatch" | "rejected";
+  "thread_closed" | "clarification_mismatch" | "stuck" | "rejected";
 export const TURN_FAILURE_TEXT: Record<TurnFailure, string> = {
   thread_closed:
     "This consultation can't take more questions. Start a new one?",
   clarification_mismatch:
     "The details requested have changed. Open the consultation to answer again.",
+  stuck: "This question couldn't be sent. Open the consultation to try again.",
   rejected: "This couldn't be sent.",
 };
 export const turnFailure = (error: string | undefined): TurnFailure =>
-  error === "thread_closed" || error === "clarification_mismatch"
+  error === "thread_closed" ||
+  error === "clarification_mismatch" ||
+  error === "stuck"
     ? error
     : "rejected";
+
+/**
+ * A waiting turn that keeps getting 409 `conflict` (its Idempotency-Key is
+ * reserved by a send that never finished) stops being retried once it has
+ * been refused this many times AND for this long. Both: a burst of quick
+ * retries can't fail a send that is really still in flight, and one retry
+ * after the device slept for hours doesn't either. Then it is failed
+ * (`stuck`), never retried forever.
+ */
+export const TURN_CONFLICT_MAX_TRIES = 5;
+export const TURN_CONFLICT_MAX_MS = 10 * 60_000;
 
 let counter = 0;
 
@@ -177,6 +196,32 @@ export function createOutbox({
     },
 
     remove: (id: string) => idbDelete("items", id),
+
+    /**
+     * Records a 409 `conflict` for a waiting turn. Returns "failed" when it
+     * has now been refused `TURN_CONFLICT_MAX_TRIES` times over at least
+     * `TURN_CONFLICT_MAX_MS` (the item is marked failed, `stuck`), else
+     * "waiting" (try again at the next trigger).
+     */
+    async noteConflict(id: string): Promise<"waiting" | "failed"> {
+      const e = (await idbAll<Entry>("items")).find((x) => x.id === id);
+      if (!e) return "waiting";
+      const t = now();
+      const conflicts = {
+        tries: (e.conflicts?.tries ?? 0) + 1,
+        since: e.conflicts?.since ?? t,
+      };
+      const stuck =
+        conflicts.tries >= TURN_CONFLICT_MAX_TRIES &&
+        t - conflicts.since >= TURN_CONFLICT_MAX_MS;
+      await idbPut(
+        "items",
+        stuck
+          ? { ...e, conflicts, status: "failed", error: "stuck" }
+          : { ...e, conflicts },
+      );
+      return stuck ? "failed" : "waiting";
+    },
 
     async markFailed(id: string, error: string) {
       const e = (await idbAll<Entry>("items")).find((x) => x.id === id);

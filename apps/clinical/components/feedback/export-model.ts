@@ -1,5 +1,5 @@
 import type { Citation } from "@/lib/api/contract";
-import type { ResultView } from "@/lib/result-view";
+import { DIFFERS_FROM_EARLIER, type ResultView } from "@/lib/result-view";
 import { sourceStatus, type SourceStatus } from "@/lib/labels";
 import type { parseBody } from "../result/parse-body";
 
@@ -38,7 +38,8 @@ export interface ExportModel {
   /**
    * The steps, numbered through; `group` is the step's heading in the
    * step-by-step format ("Assess"), null otherwise. `refs` are the sources
-   * it cites, by their number in `sources`.
+   * it cites, by their number in `sources`. `note` is "Differs from the
+   * earlier answer" on a follow-up's changed step, null otherwise.
    */
   steps: {
     n: number;
@@ -46,6 +47,7 @@ export interface ExportModel {
     redacted: boolean;
     refs: number[];
     group: string | null;
+    note: string | null;
   }[];
   sources: { n: number; title: string; status: SourceStatus }[];
   safety: { verified: number; total: number; consistentReasoning: boolean };
@@ -92,6 +94,7 @@ export function toExportModel(
         redacted,
         refs: redacted ? [] : refsOf(s.citations),
         group: s.group,
+        note: s.differs && !redacted ? DIFFERS_FROM_EARLIER : null,
       };
     }),
     sources: view.sources.map((s, i) => ({

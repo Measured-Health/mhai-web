@@ -114,8 +114,11 @@ function TurnResult({
   const r = useResult(turn.queryId, true);
   const view = useMemo(() => (r.data ? toResultView(r.data) : null), [r.data]);
   const parsed = useMemo(
-    () => (r.data ? parseBody(r.data.response_text, r.data.citations) : null),
-    [r.data],
+    () =>
+      r.data
+        ? parseBody(r.data.response_text, r.data.citations, turn.turnNo > 0)
+        : null,
+    [r.data, turn.turnNo],
   );
   if (r.isError)
     return (

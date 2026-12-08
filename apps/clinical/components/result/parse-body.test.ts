@@ -167,3 +167,59 @@ describe("parseBody", () => {
     ]);
   });
 });
+
+describe("Differs from the earlier answer (core 1.52.0)", () => {
+  const changed = (t: string, v: unknown) =>
+    ({ ...cite(t), changed_from_earlier: v }) as ReturnType<typeof cite>;
+
+  it("marks a follow-up's changed claim", () => {
+    const r = parseBody(
+      "- Step one [1]\n- Step two [2]",
+      [changed("A", true), cite("B")],
+      true,
+    );
+    expect(r.steps[0]).toMatchObject({ text: "Step one", differs: true });
+    expect(r.steps[1]).not.toHaveProperty("differs");
+  });
+
+  it("never marks a first question's claims", () => {
+    const r = parseBody("- Step one [1]", [changed("A", true)]);
+    expect(r.steps[0]).not.toHaveProperty("differs");
+  });
+
+  it("reads anything but true as unchanged", () => {
+    for (const v of ["true", 1, null, undefined, false]) {
+      const r = parseBody("- Step one [1]", [changed("A", v)], true);
+      expect(r.steps[0]).not.toHaveProperty("differs");
+    }
+  });
+});
+
+describe("Differs from the earlier answer in the step-by-step format", () => {
+  const claim = "STEP 2 - MANAGE: Give oral fluids [KB#6500003].";
+  const text = `ANSWER: STEP 1 - ASSESS: Check the temperature [KB#6500003]. ${claim}`;
+  const check = (v: unknown) =>
+    ({
+      ...cite("Synthetic fever guideline"),
+      chunk_id: "KB#6500003",
+      claim_text: claim,
+      changed_from_earlier: v,
+    }) as ReturnType<typeof cite>;
+
+  it("marks only the step whose own check changed, on a follow-up", () => {
+    const r = parseBody(text, [check(true)], true);
+    expect(r.steps.map((s) => [s.group, s.differs ?? false])).toEqual([
+      ["Assess", false],
+      ["Manage", true],
+    ]);
+  });
+
+  it("marks nothing on a first question, or when the check isn't exactly true", () => {
+    expect(parseBody(text, [check(true)]).steps.some((s) => s.differs)).toBe(
+      false,
+    );
+    expect(
+      parseBody(text, [check("true")], true).steps.some((s) => s.differs),
+    ).toBe(false);
+  });
+});

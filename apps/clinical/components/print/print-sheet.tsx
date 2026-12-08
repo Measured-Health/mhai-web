@@ -190,6 +190,7 @@ function PrintAnswer({ m }: { m: ExportModel }) {
             {s.refs.length > 0 && (
               <sup> {s.refs.map((r) => `[${r}]`).join(" ")}</sup>
             )}
+            {s.note && <span className="italic"> ({s.note})</span>}
           </li>
         ))}
       </ol>

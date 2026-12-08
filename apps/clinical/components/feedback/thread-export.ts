@@ -96,7 +96,7 @@ export function toThreadExport(
         kind: "answer",
         model: toExportModel(
           toResultView(r),
-          parseBody(r.response_text, r.citations),
+          parseBody(r.response_text, r.citations, t.turnNo > 0),
         ),
       };
     }

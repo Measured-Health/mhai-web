@@ -28,6 +28,35 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Interactive consultations: "Differs from the earlier answer" (core
+  OpenAPI 1.52.0, mhai-multiagent #345; design §7.8; builds on #154).**
+  Each citation of `GET queries/{id}/result` may carry
+  `changed_from_earlier`. It is read defensively (`differsFromEarlier` in
+  `lib/result-view.ts`: only a boolean `true` counts; absent, null or any
+  other value is false), and only for a follow-up turn (turn 1 or later):
+  a first question has no earlier answer. That claim's step shows a neutral
+  "Differs from the earlier answer" notice next to its source tag: not a
+  warning, and it changes nothing else (banner, confidence, decision and
+  claim counts are the same either way). A step the safety checks removed
+  shows no notice. The copied text and the printed consultation carry it
+  after the step, "(Differs from the earlier answer)". Older cores send no
+  key, so nothing is shown. With the step-by-step format a step is marked
+  when any of its own checks changed, after its citation chips (on screen)
+  or source numbers (copy and print). In an escalation the notice sits
+  inside the closed draft and shows only once it is opened; a red-flag or
+  outside-scope escalation keeps no draft, so no notice.
+
+### Fixed
+
+- **A waiting follow-up whose Idempotency-Key stays reserved is no longer
+  retried forever.** An offline-outbox turn refused with 409 `conflict` (a
+  send with its key never finished) now counts its refusals on the device;
+  after 5 refusals over at least 10 minutes (both, so a quick burst can't
+  fail a send that is really in flight, nor one retry after the device
+  slept) it is marked failed: "This question couldn't be sent. Open the
+  consultation to try again." It is kept until deleted, or for 72 hours,
+  like any failed turn. 409 `thread_busy` still waits as before.
+
 - **Interactive consultations: follow-up questions and the details MHAI asks
   for, in the clinical app (design: mhai-multiagent
   `docs/specs/2026-12-01-interactive-consultations-design.md`, PR 6; needs

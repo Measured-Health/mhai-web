@@ -112,3 +112,92 @@ describe("resultAsText", () => {
     expect(t).not.toMatch(/KB#|STEP \d|ANSWER:/);
   });
 });
+
+describe("Differs from the earlier answer in the copied text", () => {
+  const marked: ClinicalResultOut = {
+    ...FIXTURES.high,
+    citations: FIXTURES.high.citations.map((c, i) =>
+      i === 1 ? { ...c, changed_from_earlier: true } : c,
+    ),
+  };
+
+  it("adds the notice to a follow-up's changed step only", () => {
+    const t = resultAsText(
+      toResultView(marked),
+      parseBody(marked.response_text, marked.citations, true),
+    );
+    expect(t).toMatch(
+      /2\. Serial high-sensitivity troponin at 0 and 3 hours \[\d\] \(Differs from the earlier answer\)/,
+    );
+    expect(t.match(/Differs from the earlier answer/g)).toHaveLength(1);
+  });
+
+  it("adds nothing to a first question", () => {
+    expect(text(marked)).not.toContain("Differs from the earlier answer");
+  });
+
+  it("adds nothing to a step the safety checks removed", () => {
+    const r: ClinicalResultOut = {
+      ...FIXTURES.review,
+      citations: FIXTURES.review.citations.map((c) => ({
+        ...c,
+        changed_from_earlier: true,
+      })),
+    };
+    const t = resultAsText(
+      toResultView(r),
+      parseBody(r.response_text, r.citations, true),
+    );
+    // Step 1 (FLAG) keeps the notice; step 2 (REDACT) is removed.
+    expect(t.match(/Differs from the earlier answer/g)).toHaveLength(1);
+    expect(t).toMatch(/2\. \[removed by safety checks\]$/m);
+  });
+});
+
+describe("Differs from the earlier answer with the step-by-step format and escalations", () => {
+  const claim = "STEP 2 - MANAGE: Give oral fluids [KB#6500003].";
+  const r: ClinicalResultOut = {
+    ...FIXTURES.high,
+    response_text: `ANSWER: STEP 1 - ASSESS: Check the temperature [KB#6500003]. ${claim}`,
+    citations: [
+      {
+        ...FIXTURES.high.citations[0]!,
+        chunk_id: "KB#6500003",
+        source_title: "Synthetic fever guideline",
+        claim_text: claim,
+        action: "PASS",
+        changed_from_earlier: true,
+      },
+    ],
+  };
+  const followUp = (x: ClinicalResultOut) =>
+    resultAsText(
+      toResultView(x),
+      parseBody(x.response_text, x.citations, true),
+    );
+
+  it("adds the notice after the changed step's source number, under its heading", () => {
+    expect(followUp(r)).toContain(
+      [
+        "Assess:",
+        "1. Check the temperature.",
+        "Manage:",
+        "2. Give oral fluids. [1] (Differs from the earlier answer)",
+      ].join("\n"),
+    );
+  });
+
+  it("a red-flag or outside-scope escalation copies no notice", () => {
+    for (const reason of ["red_flag", "outside_scope"]) {
+      const t = followUp({
+        ...FIXTURES.review,
+        citations: FIXTURES.review.citations.map((c) => ({
+          ...c,
+          changed_from_earlier: true,
+        })),
+        escalation_reasons: [reason],
+      });
+      expect(t).not.toContain("Differs from the earlier answer");
+    }
+  });
+});

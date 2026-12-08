@@ -2,7 +2,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, Copy, Pencil } from "lucide-react";
 import { sourceStatus } from "@/lib/labels";
-import type { ResultView } from "@/lib/result-view";
+import { DIFFERS_FROM_EARLIER, type ResultView } from "@/lib/result-view";
 import { REDUCED_ACCURACY, REVIEW_EYEBROW } from "../feedback/export-model";
 import { Banner } from "@mhai/ui/banner";
 import { Button } from "@mhai/ui/button";
@@ -209,7 +209,10 @@ export function ResultCard({
   );
 }
 
-/** One step: struck through when a check removed it, then its checks. */
+/**
+ * One step: struck through when a check removed it, then its checks, then
+ * "Differs from the earlier answer" on a follow-up's changed step.
+ */
 function StepItem({ step }: { step: ParsedStep }) {
   const removed = step.citations.some(
     (c) => sourceStatus(c.action) === "removed",
@@ -220,6 +223,12 @@ function StepItem({ step }: { step: ParsedStep }) {
       {step.citations.map((c, i) => (
         <CitationTag key={i} c={c} />
       ))}
+      {/* A neutral notice, not a warning: it blocks nothing (design §7.8). */}
+      {step.differs && !removed && (
+        <span className="ml-1 inline-flex items-center whitespace-nowrap rounded-[7px] border border-line px-2 py-0.5 align-middle text-[11px] font-medium text-ink-2">
+          {DIFFERS_FROM_EARLIER}
+        </span>
+      )}
     </li>
   );
 }

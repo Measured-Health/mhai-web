@@ -23,7 +23,9 @@ export function resultAsText(
       // The step-by-step format: a heading each time the kind changes.
       if (s.group && s.group !== group) out.push(`${s.group}:`);
       group = s.group;
-      out.push(`${s.n}. ${s.text}${refText(s.refs)}`);
+      out.push(
+        `${s.n}. ${s.text}${refText(s.refs)}${s.note ? ` (${s.note})` : ""}`,
+      );
     }
   }
   if (m.sources.length)

@@ -138,3 +138,66 @@ describe("PrintSheet", () => {
     expect(container.textContent).not.toMatch(/KB#|STEP \d|ANSWER:/);
   });
 });
+
+describe("PrintSheet: Differs from the earlier answer", () => {
+  it("prints the notice after a follow-up's changed step", () => {
+    const r: ClinicalResultOut = {
+      ...FIXTURES.high,
+      citations: FIXTURES.high.citations.map((c, i) =>
+        i === 2 ? { ...c, changed_from_earlier: true } : c,
+      ),
+    };
+    const { container } = render(
+      <PrintSheet
+        view={toResultView(r)}
+        parsed={parseBody(r.response_text, r.citations, true)}
+        query={query}
+        printedAt="now"
+      />,
+    );
+    const steps = [...container.querySelectorAll("ol > li")];
+    expect(steps.map((li) => li.textContent?.includes("Differs"))).toEqual([
+      false,
+      false,
+      true,
+      false,
+    ]);
+    expect(steps[2]!.textContent).toContain(
+      "(Differs from the earlier answer)",
+    );
+  });
+});
+
+describe("PrintSheet: Differs from the earlier answer in the step-by-step format", () => {
+  it("prints the notice on the changed numbered step, after its source number", () => {
+    const claim = "STEP 2 - MANAGE: Give oral fluids [KB#6500003].";
+    const r: ClinicalResultOut = {
+      ...FIXTURES.high,
+      response_text: `ANSWER: STEP 1 - ASSESS: Check the temperature [KB#6500003]. ${claim}`,
+      citations: [
+        {
+          ...FIXTURES.high.citations[0]!,
+          chunk_id: "KB#6500003",
+          source_title: "Synthetic fever guideline",
+          claim_text: claim,
+          action: "PASS",
+          changed_from_earlier: true,
+        },
+      ],
+    };
+    const { container } = render(
+      <PrintSheet
+        view={toResultView(r)}
+        parsed={parseBody(r.response_text, r.citations, true)}
+        query={query}
+        printedAt="now"
+      />,
+    );
+    expect(
+      [...container.querySelectorAll("ol > li")].map((li) => li.textContent),
+    ).toEqual([
+      "AssessCheck the temperature.",
+      "ManageGive oral fluids. [1] (Differs from the earlier answer)",
+    ]);
+  });
+});

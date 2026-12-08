@@ -352,3 +352,123 @@ describe("ResultCard, escalations (core 1.53.0 escalation_reasons)", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("ResultCard: Differs from the earlier answer (core 1.52.0)", () => {
+  const marked: ClinicalResultOut = {
+    ...FIXTURES.high,
+    citations: FIXTURES.high.citations.map((c, i) =>
+      i === 0 ? { ...c, changed_from_earlier: true } : c,
+    ),
+  };
+  const show = (followUp: boolean) =>
+    render(
+      <HighlightProvider>
+        <ResultCard
+          view={toResultView(marked)}
+          parsed={parseBody(marked.response_text, marked.citations, followUp)}
+        />
+      </HighlightProvider>,
+    );
+
+  it("marks the changed claim of a follow-up, as a notice, not a warning", () => {
+    show(true);
+    const notes = screen.getAllByText("Differs from the earlier answer");
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.closest("li")).toHaveTextContent(
+      /12-lead ECG within 10 minutes of arrival/,
+    );
+    expect(notes[0]!.closest("[role=alert]")).toBeNull();
+    // The answer is shown as it would be without the marker.
+    expect(
+      screen.getByRole("status", { name: /High confidence/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows nothing on a first question", () => {
+    show(false);
+    expect(screen.queryByText("Differs from the earlier answer")).toBeNull();
+  });
+});
+
+describe("ResultCard: Differs from the earlier answer with steps, a closed draft and Edit and resend", () => {
+  const claim = "STEP 2 - MANAGE: Give oral fluids [KB#6500003].";
+  const stepsAnswer: ClinicalResultOut = {
+    ...FIXTURES.high,
+    response_text: `ANSWER: STEP 1 - ASSESS: Check the temperature [KB#6500003]. ${claim}`,
+    citations: [
+      {
+        ...FIXTURES.high.citations[0]!,
+        chunk_id: "KB#6500003",
+        source_title: "Synthetic fever guideline",
+        claim_text: claim,
+        action: "PASS",
+        changed_from_earlier: true,
+      },
+    ],
+  };
+  const markAll = (r: ClinicalResultOut): ClinicalResultOut => ({
+    ...r,
+    citations: r.citations.map((c) => ({ ...c, changed_from_earlier: true })),
+  });
+  const show = (r: ClinicalResultOut, onEdit?: () => void) =>
+    render(
+      <HighlightProvider>
+        <ResultCard
+          view={toResultView(r)}
+          parsed={parseBody(r.response_text, r.citations, true)}
+          onEdit={onEdit}
+        />
+      </HighlightProvider>,
+    );
+
+  it("marks the changed numbered step under its heading, beside its citation chip", () => {
+    show(stepsAnswer);
+    const notes = screen.getAllByText("Differs from the earlier answer");
+    expect(notes).toHaveLength(1);
+    const li = notes[0]!.closest("li")!;
+    expect(li).toHaveTextContent("Give oral fluids.");
+    expect(li.closest("ol")).toHaveAttribute("start", "2");
+    expect(screen.getByRole("heading", { name: "Manage" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Verified: Synthetic fever guideline",
+      }),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/KB#|STEP \d|ANSWER:/);
+  });
+
+  it("stays inside a closed draft until it is opened, and never on a removed step", async () => {
+    show(markAll(FIXTURES.review));
+    expect(screen.queryByText("Differs from the earlier answer")).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show the unverified draft" }),
+    );
+    // Step 1 (needs review) keeps the notice; step 2 (removed) has none.
+    expect(screen.getAllByText("Differs from the earlier answer")).toHaveLength(
+      1,
+    );
+    for (const s of document.querySelectorAll("li s"))
+      expect(s.closest("li")).not.toHaveTextContent("Differs");
+  });
+
+  it.each([["red_flag"], ["outside_scope"]])(
+    "%s: no draft, so no notice",
+    (reason) => {
+      show({ ...markAll(FIXTURES.review), escalation_reasons: [reason] });
+      expect(screen.queryByText("Differs from the earlier answer")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: /unverified draft/ }),
+      ).toBeNull();
+    },
+  );
+
+  it("keeps Edit and resend beside a marked follow-up", async () => {
+    const onEdit = vi.fn();
+    show(stepsAnswer, onEdit);
+    expect(screen.getByText("Differs from the earlier answer")).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Edit and resend" }),
+    );
+    expect(onEdit).toHaveBeenCalledOnce();
+  });
+});

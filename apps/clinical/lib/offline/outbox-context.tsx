@@ -346,8 +346,14 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
             if (item.kind === "turn") {
               // The previous turn is still running, or a send with this
               // item's key is still in flight (409 `conflict`): wait, and
-              // try again at the next trigger (the item stays waiting).
-              if (isRetryableTurnRefusal(e)) continue;
+              // try again at the next trigger (the item stays waiting). A
+              // key that stays reserved (a send that never finished) is
+              // given up after a bounded number of tries and time.
+              if (isRetryableTurnRefusal(e)) {
+                if (e instanceof ApiError && e.code === "conflict")
+                  await box.noteConflict(item.id);
+                continue;
+              }
               await box.markFailed(item.id, turnFailureOf(e));
               continue;
             }
@@ -474,7 +480,8 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
 /**
  * A waiting turn's refusal that only means "not yet": the thread is busy
  * (409 `thread_busy`), or a send with the same Idempotency-Key is still in
- * flight (409 `conflict`). The item stays waiting and is tried again.
+ * flight (409 `conflict`). The item stays waiting and is tried again; a
+ * `conflict` only until `noteConflict` gives up on it (outbox.ts).
  */
 export function isRetryableTurnRefusal(e: unknown): boolean {
   return (
