@@ -164,6 +164,10 @@ describe("the result screen as a thread", () => {
         "This result needs clinician review before any clinical action is taken",
       ),
     ).toBeInTheDocument();
+    // Closed at first (owner's decision, 1 Dec): opened on request.
+    await userEvent.click(
+      within(follow).getByRole("button", { name: "Show the unverified draft" }),
+    );
     expect(
       within(follow).getByText("Possible assessment · not verified"),
     ).toBeInTheDocument();
@@ -189,6 +193,9 @@ describe("the result screen as a thread", () => {
     });
     mount(wireThread([wireTurn(0), wireTurn(1, { decision: "ESCALATE" })]));
     const follow = await screen.findByRole("region", { name: "Follow-up" });
+    await userEvent.click(
+      within(follow).getByRole("button", { name: "Show the unverified draft" }),
+    );
     expect(
       within(follow).getByText(/No written answer is shown/),
     ).toBeInTheDocument();
@@ -276,6 +283,39 @@ describe("the result screen as a thread", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText("Ask a follow-up")).toBeNull();
+  });
+
+  it("a red-flag turn says red flag on the answer too, and shows no draft", async () => {
+    results.set("turn-1", {
+      ...FIXTURES.review,
+      query_id: "turn-1",
+      escalation_reasons: ["red_flag"],
+    });
+    mount(
+      wireThread(
+        [wireTurn(0), wireTurn(1, { decision: "ESCALATE", red_flag: true })],
+        { state: "closed", closed_reason: "red_flag" },
+      ),
+    );
+    const follow = await screen.findByRole("region", { name: "Follow-up" });
+    expect(within(follow).getByRole("alert")).toHaveTextContent(
+      /red-flag \(danger\) sign/,
+    );
+    expect(within(follow).getByRole("alert")).not.toHaveTextContent(
+      /evidence didn't support/,
+    );
+    expect(within(follow).queryByText(FIXTURES.review.diagnosis!)).toBeNull();
+  });
+
+  it("an escalation for missing evidence never closes with the red-flag message", async () => {
+    results.set("turn-1", { ...FIXTURES.review, query_id: "turn-1" });
+    mount(wireThread([wireTurn(0), wireTurn(1, { decision: "ESCALATE" })]));
+    const follow = await screen.findByRole("region", { name: "Follow-up" });
+    expect(within(follow).getByRole("alert")).toHaveTextContent(
+      "The evidence didn't support enough of this answer",
+    );
+    expect(screen.queryByText(/red-flag/)).toBeNull();
+    expect(await screen.findByLabelText("Ask a follow-up")).toBeEnabled();
   });
 
   it("a later turn it can't read: says so, never shows the thread as whole", async () => {

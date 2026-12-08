@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ClinicalResultOut } from "@/lib/api/contract";
 import { FIXTURES } from "@/lib/api/fixtures";
@@ -49,8 +50,11 @@ describe("ResultCard", () => {
       ),
     ).toBeInTheDocument();
   });
-  it("review: red banner, no confidence pill, 'possible assessment', removed claim struck through", () => {
+  it("review: red banner, no confidence pill, 'possible assessment', removed claim struck through", async () => {
     renderFor(FIXTURES.review);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show the unverified draft" }),
+    );
     expect(screen.getByRole("alert")).toHaveTextContent(
       "This result needs clinician review before any clinical action is taken",
     );
@@ -154,13 +158,16 @@ describe("ResultCard", () => {
     expect(screen.queryByText(/Verified/)).toBeNull();
     expect(screen.getByText(/12-lead ECG/)).toBeInTheDocument();
   });
-  it("renders with an empty answer: plain message, no empty body chrome", () => {
+  it("renders with an empty answer: plain message, no empty body chrome", async () => {
     renderFor({
       ...FIXTURES.review,
       response_text: "",
       response_available: false,
       citations: [],
     });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show the unverified draft" }),
+    );
     expect(screen.getByText(/No written answer is shown/)).toBeInTheDocument();
     expect(
       screen.queryByText(
@@ -261,5 +268,87 @@ describe("ResultCard, contract v1.2.0", () => {
       }),
     ).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/KB#|STEP \d|ANSWER:/);
+  });
+});
+
+describe("ResultCard, escalations (core 1.53.0 escalation_reasons)", () => {
+  const draftWords = /IV potassium 40 mmol/;
+  it("every escalation starts with the draft closed, and opens it on request", async () => {
+    renderFor({
+      ...FIXTURES.review,
+      escalation_reasons: ["missing_information"],
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Details MHAI needs to answer this safely were missing from the question.",
+    );
+    expect(screen.queryByText(draftWords)).toBeNull();
+    expect(
+      screen.queryByRole("heading", { name: FIXTURES.review.diagnosis! }),
+    ).toBeNull();
+    const show = screen.getByRole("button", {
+      name: "Show the unverified draft",
+    });
+    expect(show).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(show);
+    expect(show).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByText("Possible assessment · not verified"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(draftWords)).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Hide the unverified draft" }),
+    );
+    expect(screen.queryByText(draftWords)).toBeNull();
+  });
+
+  it.each([
+    [["red_flag"], "Red-flag sign: escalate", /red-flag \(danger\) sign/],
+    [
+      ["outside_scope"],
+      "Not a question MHAI answers",
+      /doesn't look up other patients' records/,
+    ],
+    // A red flag wins over every other reason.
+    [["outside_scope", "red_flag"], "Red-flag sign: escalate", /red-flag/],
+  ])(
+    "%j: only the banner and the reason, never the draft",
+    (reasons, heading, why) => {
+      const { container } = renderFor({
+        ...FIXTURES.review,
+        escalation_reasons: reasons,
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent(why);
+      expect(
+        screen.getByRole("heading", { name: heading }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /unverified draft/ }),
+      ).toBeNull();
+      expect(container.textContent).not.toMatch(draftWords);
+      expect(container.textContent).not.toContain(FIXTURES.review.diagnosis!);
+      expect(container.textContent).not.toMatch(/Possible assessment|ICD-10/);
+    },
+  );
+
+  it("outside scope: says what MHAI answers, in plain words", () => {
+    renderFor({ ...FIXTURES.review, escalation_reasons: ["outside_scope"] });
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(
+      "MHAI doesn't answer this kind of question",
+    );
+    expect(alert).toHaveTextContent(
+      "MHAI answers clinical questions about the patient in front of you. It doesn't look up other patients' records or answer non-clinical requests.",
+    );
+    expect(alert).not.toHaveTextContent(/evidence|outside_scope/);
+  });
+
+  it("a degraded answer that didn't escalate keeps its draft open", () => {
+    renderFor({ ...FIXTURES.high, degraded: true });
+    expect(
+      screen.queryByRole("button", { name: /unverified draft/ }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "Unstable angina" }),
+    ).toBeInTheDocument();
   });
 });

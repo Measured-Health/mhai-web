@@ -161,6 +161,13 @@ export interface ClinicalResultOut {
   retrieval_ms: number;
   generation_ms: number;
   generated_by?: GeneratedBy;
+  /**
+   * Core 1.53.0: why the escalation guard escalated this answer, as codes
+   * (`red_flag`, `outside_scope`, `missing_information`, ...); empty for
+   * PASS and REGENERATE and for an escalation the guard didn't cause.
+   * Absent from older cores. Read through `escalationOf` (result-view.ts).
+   */
+  escalation_reasons?: string[];
 }
 
 export type FeedbackIn =

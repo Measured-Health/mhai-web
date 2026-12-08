@@ -6,6 +6,7 @@ import {
   DEMO_DRAFT,
   LOCAL_DRAFT,
   MASKED_NOTICE,
+  escalationOf,
   resultKind,
   toResultView,
 } from "./result-view";
@@ -499,5 +500,80 @@ describe("cited sources (core 1.30.0)", () => {
       expect(
         toResultView(base({ cited_sources: [bad as never] })).references,
       ).toEqual([]);
+  });
+});
+
+describe("escalations (core 1.53.0 escalation_reasons)", () => {
+  it.each([
+    [undefined, "evidence"],
+    [[], "evidence"],
+    [["red_flag"], "red_flag"],
+    [["missing_information", "outside_scope"], "outside_scope"],
+    [["outside_scope", "red_flag"], "red_flag"],
+    [["missing_information"], "missing_information"],
+    [["guard_unavailable"], "other"],
+    [["clarify_limit", "new_code_later"], "other"],
+    // Not codes: read as no reason.
+    [["Red Flag!", 7, null], "evidence"],
+    ["red_flag", "evidence"],
+  ])("%j → %s", (reasons, want) => {
+    expect(
+      escalationOf({
+        decision: "ESCALATE",
+        escalation_reasons: reasons as unknown as string[],
+      }),
+    ).toBe(want);
+  });
+
+  it("only an ESCALATE has a reason", () => {
+    for (const decision of ["PASS", "REGENERATE"] as const)
+      expect(
+        escalationOf({ decision, escalation_reasons: ["red_flag"] }),
+      ).toBeNull();
+  });
+
+  it("an escalation's draft starts closed; a red flag or outside-scope one keeps nothing of the model's", () => {
+    expect(toResultView(FIXTURES.review).draft).toBe("collapsed");
+    expect(toResultView(FIXTURES.high).draft).toBe("shown");
+    expect(toResultView({ ...FIXTURES.high, degraded: true }).draft).toBe(
+      "shown",
+    );
+    for (const reason of ["red_flag", "outside_scope"]) {
+      const v = toResultView({
+        ...FIXTURES.review,
+        icd10_code: "I20.0",
+        escalation_reasons: [reason],
+      });
+      expect(v.draft).toBe("hidden");
+      expect(v.kind).toBe("review");
+      expect(v.banner?.tone).toBe("bad");
+      expect(v.body).toBe("");
+      expect(v.icd10).toBeNull();
+      expect(v.sources).toEqual([]);
+      expect(v.references).toEqual([]);
+      expect(v.generatedBy).toBeNull();
+      expect(JSON.stringify(v)).not.toContain(FIXTURES.review.diagnosis!);
+      expect(v.confidence).toBeNull();
+    }
+  });
+
+  it("never shows a backend term in the reasons' words", () => {
+    for (const reasons of [
+      ["red_flag"],
+      ["outside_scope"],
+      ["missing_information"],
+      ["x_y"],
+      [],
+    ]) {
+      const b = toResultView({
+        ...FIXTURES.review,
+        escalation_reasons: reasons,
+      }).banner!;
+      for (const t of FORBIDDEN_TERMS) {
+        expect(b.title).not.toContain(t);
+        expect(b.body).not.toContain(t);
+      }
+      expect(b.body).not.toMatch(/_/);
+    }
   });
 });

@@ -73,6 +73,16 @@ describe("resultAsText", () => {
     for (const term of FORBIDDEN_TERMS)
       expect(t).not.toMatch(new RegExp(`\\b${term}\\b`, "i"));
   });
+  it("a red-flag or outside-scope escalation copies only the banner and the reason, never the draft", () => {
+    for (const reason of ["red_flag", "outside_scope"]) {
+      const t = text({ ...FIXTURES.review, escalation_reasons: [reason] });
+      expect(t).not.toContain(FIXTURES.review.diagnosis!);
+      expect(t).not.toMatch(
+        /IV potassium|Possible assessment|Recommended next steps/,
+      );
+      expect(t).toContain("Decision support only.");
+    }
+  });
   it("copies the step-by-step format as headed, numbered steps with source numbers, never raw tags", () => {
     const claim = "STEP 2 - MANAGE: Give oral fluids [KB#6500003].";
     const r: ClinicalResultOut = {

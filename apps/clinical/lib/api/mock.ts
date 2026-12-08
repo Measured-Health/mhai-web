@@ -195,7 +195,11 @@ export function createMockClient({
         now() - j.started < stepMs * ORDER.length
       )
         throw new Error("result_not_ready");
-      return { ...structuredClone(FIXTURES[j.scenario]), query_id: id };
+      const r = { ...structuredClone(FIXTURES[j.scenario]), query_id: id };
+      // The thread's red-flag escalation (threadOut) says why (core 1.53.0).
+      if (j.scenario === "review" && has(j.question, "bleeding"))
+        r.escalation_reasons = ["red_flag"];
+      return r;
     },
     async sendFeedback(f) {
       if (f.action === "validate") {
