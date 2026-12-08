@@ -4,6 +4,8 @@ import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api/errors";
 import { turnErrorText } from "@/lib/queries";
+import { RateLimitedError } from "@mhai/api-client/errors";
+import { clock } from "@/lib/thread/wording";
 import { readThread } from "@/lib/thread/read";
 import { wireAsk, wireThread } from "@/tests/thread";
 import { ClarifyCard, SENT_TEXT, WAITING_HERE_TEXT } from "./clarify-card";
@@ -133,6 +135,18 @@ describe("turnErrorText", () => {
     );
     expect(turnErrorText(new ApiError(409, "clarification_pending"))).toBe(
       "Answer the details MHAI asked for, or mark them Not available, before asking a follow-up.",
+    );
+  });
+  it("429: the hospital's limit and when to try again, or plain words when core didn't say", () => {
+    const now = Date.parse("2026-12-08T14:00:00Z");
+    expect(turnErrorText(new RateLimitedError(600, now), 30)).toBe(
+      `You've reached this hospital's limit of 30 questions per hour; try again after ${clock(now + 600_000)}.`,
+    );
+    expect(turnErrorText(new ApiError(429, "rate_limited"))).toBe(
+      "You've reached this hospital's limit of questions for now; try again in a few minutes.",
+    );
+    expect(turnErrorText(new RateLimitedError(0, now), null)).toMatch(
+      /try again in a few minutes/,
     );
   });
 });

@@ -16,10 +16,11 @@ import { isLocalId } from "./offline/outbox";
 import { titleFor, useSession } from "./session-store";
 import { movementKey, readActivity, readQueueAhead } from "./activity";
 import { ApiError } from "./api/errors";
+import { isRateLimited, RateLimitedError } from "@mhai/api-client/errors";
 import type { ClarificationRating, TurnCreateIn } from "./api/thread-contract";
 import { TurnQueueError } from "./offline/outbox";
 import { readOutcome, readThread, type Thread } from "./thread/read";
-import { CLARIFICATION_PENDING } from "./thread/wording";
+import { CLARIFICATION_PENDING, clock } from "./thread/wording";
 
 export function useSubmitQuery() {
   const session = useSession();
@@ -310,7 +311,9 @@ export function useCreateTurn(rootId: string) {
         noteTurn(rootId, r.turn_no);
         return { status: "sent", queryId: r.query_id };
       } catch (e) {
-        if (!isTransient(e)) throw e;
+        // A limit reached isn't a weak connection: say so, never keep it
+        // here as if offline (doctors' evaluation, 3 Dec).
+        if (!isTransient(e) || isRateLimited(e)) throw e;
         await outbox.queueTurn(rootId, t, latestFinished, key);
         return { status: "queued_here" };
       }
@@ -329,8 +332,33 @@ export function useCreateTurn(rootId: string) {
   };
 }
 
+/** A first question refused at the hospital's questions in progress (429). */
+export const QUESTION_LIMIT_TEXT =
+  "Too many questions are being answered at this hospital right now. Wait a minute and send it again. Your answers are still here.";
+
+/**
+ * The words for a question refused for a limit: the hospital's limit an
+ * hour and when to try again, when core said them.
+ */
+export function rateLimitText(
+  e: unknown,
+  perHour: number | null = null,
+): string {
+  const at = e instanceof RateLimitedError ? e.at : null;
+  const limit =
+    perHour !== null
+      ? `You've reached this hospital's limit of ${perHour} questions per hour`
+      : "You've reached this hospital's limit of questions for now";
+  return at !== null
+    ? `${limit}; try again after ${clock(at)}.`
+    : `${limit}; try again in a few minutes.`;
+}
+
 /** The plain words for a turn that wasn't sent. */
-export function turnErrorText(e: unknown): string {
+export function turnErrorText(
+  e: unknown,
+  perHour: number | null = null,
+): string {
   if (e instanceof TurnQueueError)
     return e.reason === "root_not_sent"
       ? "Send the question first."
@@ -349,8 +377,7 @@ export function turnErrorText(e: unknown): string {
     if (e.code === "clarification_pending") return CLARIFICATION_PENDING;
     if (e.code === "clarification_mismatch")
       return "The details requested have changed or were already sent. The consultation has been reloaded: answer again.";
-    if (e.code === "rate_limited")
-      return "Too many questions for now. Wait a few minutes and try again.";
+    if (e.status === 429) return rateLimitText(e, perHour);
     if (e.code === "validation_failed")
       return "Check what you typed and try again.";
   }

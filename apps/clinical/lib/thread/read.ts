@@ -102,6 +102,11 @@ export interface Thread {
   followUpsLeft: number;
   clarificationsLeft: number;
   maxQuestion: number;
+  /**
+   * Core 1.53.0: the clinician's questions an hour (the hospital's
+   * setting), or null when core didn't say. Only for the refusal's words.
+   */
+  turnsPerHour: number | null;
   turns: Turn[];
   /**
    * Turns core sent that this app couldn't read, or a gap in the turn
@@ -483,6 +488,12 @@ export function readThread(raw: unknown): Thread | null {
     clarificationsLeft: raw.clarifications_left as number,
     // Fixed at 1,000 by the design; never more than that here.
     maxQuestion: isInt(maxQ) && maxQ >= 3 && maxQ <= 1000 ? maxQ : 1000,
+    turnsPerHour:
+      isInt(raw.limits.turns_per_hour) &&
+      raw.limits.turns_per_hour >= 1 &&
+      raw.limits.turns_per_hour <= 1000
+        ? raw.limits.turns_per_hour
+        : null,
     turns,
     incomplete,
   };

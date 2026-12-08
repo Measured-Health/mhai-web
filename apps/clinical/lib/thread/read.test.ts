@@ -126,6 +126,28 @@ describe("readThread (fail closed)", () => {
     expect(t.maxQuestion).toBe(1000);
   });
 
+  it.each([
+    [30, 30],
+    [undefined, null],
+    [0, null],
+    [1001, null],
+    [2.5, null],
+    ["30", null],
+  ])("limits.turns_per_hour %j reads as %j", (v, want) => {
+    const t = readThread(
+      wireThread([wireTurn(0)], {
+        limits: {
+          follow_ups: 5,
+          clarify_rounds: 2,
+          open_hours: 12,
+          max_question: 1000,
+          turns_per_hour: v,
+        },
+      }),
+    )!;
+    expect(t.turnsPerHour).toBe(want);
+  });
+
   it("reads a request for details in the catalogue's wording", () => {
     const t = readThread(
       wireThread([wireAsk(0, ["weight_kg", "danger_signs_child"])]),
