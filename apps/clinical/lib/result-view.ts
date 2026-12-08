@@ -10,7 +10,7 @@ import { isLiveDemoBuild } from "@/lib/demo";
 export type { ResultKind };
 
 /**
- * Why an ESCALATE escalated, in plain terms (core 1.52.0
+ * Why an ESCALATE escalated, in plain terms (core 1.53.0
  * `escalation_reasons`): a red-flag sign, a question MHAI doesn't answer,
  * missing details, another check, or (no reason given, or an older core)
  * the evidence falling short. Null for anything but an ESCALATE.

@@ -244,7 +244,7 @@ describe("ResultCard, contract v1.2.0", () => {
   });
 });
 
-describe("ResultCard, escalations (core 1.52.0 escalation_reasons)", () => {
+describe("ResultCard, escalations (core 1.53.0 escalation_reasons)", () => {
   const draftWords = /IV potassium 40 mmol/;
   it("every escalation starts with the draft closed, and opens it on request", async () => {
     renderFor({

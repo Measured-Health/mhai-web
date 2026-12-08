@@ -503,7 +503,7 @@ describe("cited sources (core 1.30.0)", () => {
   });
 });
 
-describe("escalations (core 1.52.0 escalation_reasons)", () => {
+describe("escalations (core 1.53.0 escalation_reasons)", () => {
   it.each([
     [undefined, "evidence"],
     [[], "evidence"],
