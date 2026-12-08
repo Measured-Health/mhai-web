@@ -312,6 +312,33 @@ describe("Home from a patient alert", () => {
     ).toBe(values().question);
   });
 
+  it("a limit reached (429) says so, keeps the form and saves nothing on this device", async () => {
+    createQuery.mockRejectedValueOnce(new ApiError(429, "rate_limited"));
+    arrive();
+    await act(async () => {
+      render(
+        <Providers auth={{ initialUser: TEST_USER }}>
+          <Page />
+        </Providers>,
+      );
+    });
+    await userEvent.click(screen.getByRole("button", { name: /Analyse/ }));
+    expect(
+      await screen.findByText(
+        "Too many questions are being answered at this hospital right now. Wait a minute and send it again. Your answers are still here.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't send your question")).toBeNull();
+    expect(screen.queryByText(/Check your connection/)).toBeNull();
+    expect(
+      screen.queryByText(/Saved on this device|Waiting to send/),
+    ).toBeNull();
+    expect(screen.getByLabelText(/^Clinical question/)).toHaveValue(
+      values().question,
+    );
+    expect(createQuery).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves the prefill editable", async () => {
     arrive();
     await mount(<Page />);

@@ -28,7 +28,8 @@ import {
 } from "@/lib/notifications/ask";
 import type { PatientLink } from "@/lib/patient-link";
 import { useOutbox } from "@/lib/offline/outbox-context";
-import { useSubmitQuery } from "@/lib/queries";
+import { QUESTION_LIMIT_TEXT, useSubmitQuery } from "@/lib/queries";
+import { isRateLimited } from "@mhai/api-client/errors";
 import { EDIT_NOTE } from "@/lib/edit-link";
 import { titleFor, useSession } from "@/lib/session-store";
 
@@ -239,6 +240,9 @@ function Home({
   // The hospital is still being set up (core 1.47.0, 409): the session
   // stands and the form keeps what was typed; nothing was sent.
   const notActive = submit.isError && isHospitalNotActive(submit.error);
+  // A limit reached (429), not a weak connection: nothing was sent or kept
+  // on this device, and the answers stay in the form.
+  const limited = submit.isError && isRateLimited(submit.error);
 
   // The refusal takes the focus, on its way out (secure-build: a refused
   // field takes the focus).
@@ -424,7 +428,14 @@ function Home({
                   </Banner>
                 </div>
               )}
-              {submit.isError && !unavailable && !notActive && (
+              {limited && (
+                <div className="mb-4">
+                  <Banner tone="warn" title="Your question wasn't sent">
+                    {QUESTION_LIMIT_TEXT}
+                  </Banner>
+                </div>
+              )}
+              {submit.isError && !unavailable && !notActive && !limited && (
                 <div className="mb-4">
                   <Banner tone="bad" title="Couldn't send your question">
                     Your answers are still here. Check your connection and try

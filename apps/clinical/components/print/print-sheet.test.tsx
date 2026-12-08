@@ -122,4 +122,19 @@ describe("PrintSheet", () => {
     for (const term of FORBIDDEN_TERMS)
       expect(t).not.toMatch(new RegExp(`\\b${term}\\b`, "i"));
   });
+  it("prints the step-by-step format as headed, numbered steps, never raw tags", () => {
+    const { container } = sheet({
+      ...FIXTURES.high,
+      response_text:
+        "ANSWER: STEP 1 - ASSESS: Check the temperature [KB#6500003]. STEP 2 - MANAGE: Give oral fluids [KB#6500003].",
+    });
+    const items = [...container.querySelectorAll("ol > li")].map(
+      (li) => li.textContent,
+    );
+    expect(items).toEqual([
+      "AssessCheck the temperature.",
+      "ManageGive oral fluids.",
+    ]);
+    expect(container.textContent).not.toMatch(/KB#|STEP \d|ANSWER:/);
+  });
 });

@@ -9,7 +9,7 @@ import { Button } from "@mhai/ui/button";
 import { ConfidencePill } from "../ui/confidence-pill";
 import { useToast } from "@mhai/ui/toast";
 import { CitationTag } from "./citation-tag";
-import type { ParsedBody } from "./parse-body";
+import type { ParsedBody, ParsedStep } from "./parse-body";
 import { ResultBanner } from "./result-banner";
 
 export function ResultCard({
@@ -101,6 +101,9 @@ export function ResultCard({
         {parsed.summary && (
           <p className="text-[14.5px] leading-[1.75] text-ink-2">
             {parsed.summary}
+            {parsed.summaryCitations.map((c, i) => (
+              <CitationTag key={i} c={c} />
+            ))}
           </p>
         )}
         {parsed.steps.length > 0 && (
@@ -108,19 +111,15 @@ export function ResultCard({
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-[.08em] text-ink-3">
               Recommended next steps
             </h3>
-            <ul className="list-disc space-y-1 pl-[18px] text-[14.5px] leading-[1.75] text-ink-2">
-              {parsed.steps.map((s, i) => (
-                <li key={i}>
-                  {s.citation &&
-                  sourceStatus(s.citation.action) === "removed" ? (
-                    <s className="decoration-bad">{s.text}</s>
-                  ) : (
-                    s.text
-                  )}
-                  {s.citation && <CitationTag c={s.citation} />}
-                </li>
-              ))}
-            </ul>
+            {parsed.steps.some((s) => s.group) ? (
+              <StepGroups steps={parsed.steps} />
+            ) : (
+              <ul className="list-disc space-y-1 pl-[18px] text-[14.5px] leading-[1.75] text-ink-2">
+                {parsed.steps.map((s, i) => (
+                  <StepItem key={i} step={s} />
+                ))}
+              </ul>
+            )}
           </section>
         )}
         {actions && (
@@ -154,6 +153,56 @@ export function ResultCard({
         {review &&
           " No confidence level is shown for results that need review."}
       </p>
+    </div>
+  );
+}
+
+/** One step: struck through when a check removed it, then its checks. */
+function StepItem({ step }: { step: ParsedStep }) {
+  const removed = step.citations.some(
+    (c) => sourceStatus(c.action) === "removed",
+  );
+  return (
+    <li>
+      {removed ? <s className="decoration-bad">{step.text}</s> : step.text}
+      {step.citations.map((c, i) => (
+        <CitationTag key={i} c={c} />
+      ))}
+    </li>
+  );
+}
+
+/**
+ * The step-by-step format: steps numbered through, under a heading each
+ * time the kind of step changes (Assess, Manage, ...).
+ */
+function StepGroups({ steps }: { steps: ParsedStep[] }) {
+  const runs: { group: string | null; start: number; steps: ParsedStep[] }[] =
+    [];
+  steps.forEach((s, i) => {
+    const last = runs[runs.length - 1];
+    if (last && last.group === s.group) last.steps.push(s);
+    else runs.push({ group: s.group, start: i + 1, steps: [s] });
+  });
+  return (
+    <div className="space-y-3">
+      {runs.map((r) => (
+        <div key={r.start}>
+          {r.group && (
+            <h4 className="mb-1 text-[13px] font-semibold text-ink">
+              {r.group}
+            </h4>
+          )}
+          <ol
+            start={r.start}
+            className="list-decimal space-y-1 pl-[22px] text-[14.5px] leading-[1.75] text-ink-2"
+          >
+            {r.steps.map((s, i) => (
+              <StepItem key={i} step={s} />
+            ))}
+          </ol>
+        </div>
+      ))}
     </div>
   );
 }
