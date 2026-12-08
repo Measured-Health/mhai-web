@@ -134,7 +134,10 @@ export function ConsultationView({ id }: { id: string }) {
     result.isError ||
     st.outcome === "unknown" ||
     (needsInfo && (th.failed || th.unavailable));
-  const diagnosis = data?.diagnosis ?? undefined;
+  // A hidden draft (red flag, outside what MHAI answers) never names the
+  // model's diagnosis, not even in the history list.
+  const diagnosis =
+    view?.draft === "hidden" ? undefined : (data?.diagnosis ?? undefined);
   const refetchThread = th.refetch;
   const onSettled = useCallback(() => void refetchThread(), [refetchThread]);
   useEffect(() => {

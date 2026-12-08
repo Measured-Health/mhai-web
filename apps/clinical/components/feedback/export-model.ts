@@ -43,18 +43,23 @@ export function toExportModel(
   view: ResultView,
   parsed: ReturnType<typeof parseBody>,
 ): ExportModel {
+  // A hidden draft (red flag, outside what MHAI answers) is never copied or
+  // printed: only the banner, the reason and the plain heading.
+  const body =
+    view.draft === "hidden" ? { ...parsed, summary: "", steps: [] } : parsed;
   const titles = view.sources.map((s) => s.title);
   return {
     banner: view.banner
       ? { title: view.banner.title, body: view.banner.body }
       : null,
     notice: view.reducedAccuracy ? { ...REDUCED_ACCURACY } : null,
-    eyebrow: view.kind === "review" ? REVIEW_EYEBROW : null,
+    eyebrow:
+      view.kind === "review" && view.draft !== "hidden" ? REVIEW_EYEBROW : null,
     title: view.title,
     icd10: view.icd10,
     confidence: view.kind === "review" ? null : view.confidence,
-    summary: parsed.summary,
-    steps: parsed.steps.map((s, i) => {
+    summary: body.summary,
+    steps: body.steps.map((s, i) => {
       const redacted = s.citation
         ? sourceStatus(s.citation.action) === "removed"
         : false;
