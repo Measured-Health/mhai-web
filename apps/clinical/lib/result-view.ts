@@ -9,8 +9,25 @@ import { isLiveDemoBuild } from "@/lib/demo";
 
 export type { ResultKind };
 
+/**
+ * Why an ESCALATE escalated, in plain terms (core 1.53.0
+ * `escalation_reasons`): a red-flag sign, a question MHAI doesn't answer,
+ * missing details, another check, or (no reason given, or an older core)
+ * the evidence falling short. Null for anything but an ESCALATE.
+ */
+export type Escalation =
+  "red_flag" | "outside_scope" | "missing_information" | "other" | "evidence";
+
 export interface ResultView {
   kind: ResultKind;
+  escalation: Escalation | null;
+  /**
+   * The model's draft on screen: `shown`; `collapsed` behind "Show the
+   * unverified draft" (every ESCALATE, owner's decision of 1 Dec); `hidden`,
+   * never shown, copied or printed, when the escalation is a red flag or a
+   * question MHAI doesn't answer (only the banner and the reason).
+   */
+  draft: "shown" | "collapsed" | "hidden";
   title: string;
   icd10: string | null;
   body: string;
@@ -171,6 +188,51 @@ function barsFor(score: number | null, kind: ResultKind): 1 | 2 | 3 | 4 | 5 {
   return score !== null && score >= 0.42 ? 3 : 2;
 }
 
+const REASON = /^[a-z][a-z0-9_]{0,40}$/;
+
+/**
+ * Reads `escalation_reasons` defensively: codes of the code shape only, at
+ * most 20. A red flag wins over everything; then a question MHAI doesn't
+ * answer; then missing details; any other code is "other". No code (or an
+ * older core) is the evidence falling short, as before.
+ */
+export function escalationOf(
+  r: Pick<ClinicalResultOut, "decision" | "escalation_reasons">,
+): Escalation | null {
+  if (r.decision !== "ESCALATE") return null;
+  const codes = Array.isArray(r.escalation_reasons)
+    ? r.escalation_reasons
+        .slice(0, 20)
+        .filter((c): c is string => typeof c === "string" && REASON.test(c))
+    : [];
+  if (codes.includes("red_flag")) return "red_flag";
+  if (codes.includes("outside_scope")) return "outside_scope";
+  if (codes.includes("missing_information")) return "missing_information";
+  return codes.length > 0 ? "other" : "evidence";
+}
+
+export const REVIEW_TITLE =
+  "This result needs clinician review before any clinical action is taken";
+export const OUTSIDE_SCOPE_TITLE = "MHAI doesn't answer this kind of question";
+/** What the banner says for each reason an answer escalated. */
+export const ESCALATION_TEXT: Record<Escalation, string> = {
+  red_flag:
+    "The case has a red-flag (danger) sign, so MHAI gives no answer for it. Assess the patient now and follow your hospital's escalation process.",
+  outside_scope:
+    "MHAI answers clinical questions about the patient in front of you. It doesn't look up other patients' records or answer non-clinical requests.",
+  missing_information:
+    "Details MHAI needs to answer this safely were missing from the question.",
+  other:
+    "MHAI couldn't fully check this answer, so it needs clinician review before use.",
+  evidence:
+    "The evidence didn't support enough of this answer for the system to stand behind it.",
+};
+/** The heading shown instead of the model's diagnosis when the draft is hidden. */
+export const HIDDEN_TITLE: Record<"red_flag" | "outside_scope", string> = {
+  red_flag: "Red-flag sign: escalate",
+  outside_scope: "Not a question MHAI answers",
+};
+
 /** Safety rule: degraded or escalated → needs review, never a confidence level. */
 export function resultKind(
   r: Pick<ClinicalResultOut, "decision" | "degraded">,
@@ -187,16 +249,17 @@ export function toResultView(r: ClinicalResultOut): ResultView {
 
   // Only ESCALATE says the evidence fell short. A degraded result needs review
   // because checks ran in a reduced mode; that says nothing about the evidence.
+  const escalation = escalationOf(r);
+  const hidden = escalation === "red_flag" || escalation === "outside_scope";
   const banner: ResultView["banner"] =
     kind === "review"
       ? {
           tone: "bad",
           title:
-            "This result needs clinician review before any clinical action is taken",
-          body:
-            r.decision === "ESCALATE"
-              ? "The evidence didn't support enough of this answer for the system to stand behind it."
-              : "Checks ran in a reduced mode, so this answer needs clinician review before use.",
+            escalation === "outside_scope" ? OUTSIDE_SCOPE_TITLE : REVIEW_TITLE,
+          body: escalation
+            ? ESCALATION_TEXT[escalation]
+            : "Checks ran in a reduced mode, so this answer needs clinician review before use.",
         }
       : kind === "caution"
         ? {
@@ -237,8 +300,33 @@ export function toResultView(r: ClinicalResultOut): ResultView {
       });
   }
 
+  // A hidden draft leaves nothing of the model's on the view: no diagnosis,
+  // code, text, sources or who drafted it. Only the banner and the reason.
+  if (hidden)
+    return {
+      kind,
+      escalation,
+      draft: "hidden",
+      title: HIDDEN_TITLE[escalation as keyof typeof HIDDEN_TITLE],
+      icd10: null,
+      body: "",
+      confidence: null,
+      banner,
+      reducedAccuracy: false,
+      claims: { verified: 0, total: 0 },
+      measures: [],
+      stability: null,
+      sources: [],
+      seconds: ((r.retrieval_ms + r.generation_ms) / 1000).toFixed(1),
+      detailsNotStored: false,
+      generatedBy: null,
+      references: [],
+    };
+
   return {
     kind,
+    escalation,
+    draft: escalation ? "collapsed" : "shown",
     title: r.diagnosis ?? "Clinical assessment",
     icd10: r.icd10_code,
     body: r.response_text,

@@ -122,6 +122,21 @@ describe("PrintSheet", () => {
     for (const term of FORBIDDEN_TERMS)
       expect(t).not.toMatch(new RegExp(`\\b${term}\\b`, "i"));
   });
+  it("prints the step-by-step format as headed, numbered steps, never raw tags", () => {
+    const { container } = sheet({
+      ...FIXTURES.high,
+      response_text:
+        "ANSWER: STEP 1 - ASSESS: Check the temperature [KB#6500003]. STEP 2 - MANAGE: Give oral fluids [KB#6500003].",
+    });
+    const items = [...container.querySelectorAll("ol > li")].map(
+      (li) => li.textContent,
+    );
+    expect(items).toEqual([
+      "AssessCheck the temperature.",
+      "ManageGive oral fluids.",
+    ]);
+    expect(container.textContent).not.toMatch(/KB#|STEP \d|ANSWER:/);
+  });
 });
 
 describe("PrintSheet: Differs from the earlier answer", () => {
@@ -150,5 +165,39 @@ describe("PrintSheet: Differs from the earlier answer", () => {
     expect(steps[2]!.textContent).toContain(
       "(Differs from the earlier answer)",
     );
+  });
+});
+
+describe("PrintSheet: Differs from the earlier answer in the step-by-step format", () => {
+  it("prints the notice on the changed numbered step, after its source number", () => {
+    const claim = "STEP 2 - MANAGE: Give oral fluids [KB#6500003].";
+    const r: ClinicalResultOut = {
+      ...FIXTURES.high,
+      response_text: `ANSWER: STEP 1 - ASSESS: Check the temperature [KB#6500003]. ${claim}`,
+      citations: [
+        {
+          ...FIXTURES.high.citations[0]!,
+          chunk_id: "KB#6500003",
+          source_title: "Synthetic fever guideline",
+          claim_text: claim,
+          action: "PASS",
+          changed_from_earlier: true,
+        },
+      ],
+    };
+    const { container } = render(
+      <PrintSheet
+        view={toResultView(r)}
+        parsed={parseBody(r.response_text, r.citations, true)}
+        query={query}
+        printedAt="now"
+      />,
+    );
+    expect(
+      [...container.querySelectorAll("ol > li")].map((li) => li.textContent),
+    ).toEqual([
+      "AssessCheck the temperature.",
+      "ManageGive oral fluids. [1] (Differs from the earlier answer)",
+    ]);
   });
 });

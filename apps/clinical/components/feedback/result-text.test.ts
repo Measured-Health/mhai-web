@@ -73,6 +73,44 @@ describe("resultAsText", () => {
     for (const term of FORBIDDEN_TERMS)
       expect(t).not.toMatch(new RegExp(`\\b${term}\\b`, "i"));
   });
+  it("a red-flag or outside-scope escalation copies only the banner and the reason, never the draft", () => {
+    for (const reason of ["red_flag", "outside_scope"]) {
+      const t = text({ ...FIXTURES.review, escalation_reasons: [reason] });
+      expect(t).not.toContain(FIXTURES.review.diagnosis!);
+      expect(t).not.toMatch(
+        /IV potassium|Possible assessment|Recommended next steps/,
+      );
+      expect(t).toContain("Decision support only.");
+    }
+  });
+  it("copies the step-by-step format as headed, numbered steps with source numbers, never raw tags", () => {
+    const claim = "STEP 2 - MANAGE: Give oral fluids [KB#6500003].";
+    const r: ClinicalResultOut = {
+      ...FIXTURES.high,
+      response_text: `ANSWER: STEP 1 - ASSESS: Check the temperature [KB#6500003]. ${claim}`,
+      citations: [
+        {
+          ...FIXTURES.high.citations[0]!,
+          chunk_id: "KB#6500003",
+          source_title: "Synthetic fever guideline",
+          claim_text: claim,
+          action: "PASS",
+        },
+      ],
+    };
+    const t = text(r);
+    expect(t).toContain(
+      [
+        "Recommended next steps:",
+        "Assess:",
+        "1. Check the temperature.",
+        "Manage:",
+        "2. Give oral fluids. [1]",
+      ].join("\n"),
+    );
+    expect(t).toContain("[1] Synthetic fever guideline");
+    expect(t).not.toMatch(/KB#|STEP \d|ANSWER:/);
+  });
 });
 
 describe("Differs from the earlier answer in the copied text", () => {
@@ -113,5 +151,53 @@ describe("Differs from the earlier answer in the copied text", () => {
     // Step 1 (FLAG) keeps the notice; step 2 (REDACT) is removed.
     expect(t.match(/Differs from the earlier answer/g)).toHaveLength(1);
     expect(t).toMatch(/2\. \[removed by safety checks\]$/m);
+  });
+});
+
+describe("Differs from the earlier answer with the step-by-step format and escalations", () => {
+  const claim = "STEP 2 - MANAGE: Give oral fluids [KB#6500003].";
+  const r: ClinicalResultOut = {
+    ...FIXTURES.high,
+    response_text: `ANSWER: STEP 1 - ASSESS: Check the temperature [KB#6500003]. ${claim}`,
+    citations: [
+      {
+        ...FIXTURES.high.citations[0]!,
+        chunk_id: "KB#6500003",
+        source_title: "Synthetic fever guideline",
+        claim_text: claim,
+        action: "PASS",
+        changed_from_earlier: true,
+      },
+    ],
+  };
+  const followUp = (x: ClinicalResultOut) =>
+    resultAsText(
+      toResultView(x),
+      parseBody(x.response_text, x.citations, true),
+    );
+
+  it("adds the notice after the changed step's source number, under its heading", () => {
+    expect(followUp(r)).toContain(
+      [
+        "Assess:",
+        "1. Check the temperature.",
+        "Manage:",
+        "2. Give oral fluids. [1] (Differs from the earlier answer)",
+      ].join("\n"),
+    );
+  });
+
+  it("a red-flag or outside-scope escalation copies no notice", () => {
+    for (const reason of ["red_flag", "outside_scope"]) {
+      const t = followUp({
+        ...FIXTURES.review,
+        citations: FIXTURES.review.citations.map((c) => ({
+          ...c,
+          changed_from_earlier: true,
+        })),
+        escalation_reasons: [reason],
+      });
+      expect(t).not.toContain("Differs from the earlier answer");
+    }
   });
 });

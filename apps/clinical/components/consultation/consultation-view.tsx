@@ -14,6 +14,7 @@ import {
   useThread,
 } from "@/lib/queries";
 import { toResultView } from "@/lib/result-view";
+import { editHref } from "@/lib/edit-link";
 import { completeness, knownLastTurn } from "@/lib/thread/complete";
 import { LATER_MISSING } from "@/lib/thread/wording";
 import { useSession } from "@/lib/session-store";
@@ -134,7 +135,10 @@ export function ConsultationView({ id }: { id: string }) {
     result.isError ||
     st.outcome === "unknown" ||
     (needsInfo && (th.failed || th.unavailable));
-  const diagnosis = data?.diagnosis ?? undefined;
+  // A hidden draft (red flag, outside what MHAI answers) never names the
+  // model's diagnosis, not even in the history list.
+  const diagnosis =
+    view?.draft === "hidden" ? undefined : (data?.diagnosis ?? undefined);
   const refetchThread = th.refetch;
   const onSettled = useCallback(() => void refetchThread(), [refetchThread]);
   useEffect(() => {
@@ -250,7 +254,7 @@ export function ConsultationView({ id }: { id: string }) {
                   onSuccess: ({ query_id }) => router.replace(`/c/${query_id}`),
                 })
               }
-              onEdit={() => router.push(`/?edit=${id}`)}
+              onEdit={() => router.push(editHref(id))}
             />
           ) : done ? (
             <>
@@ -267,6 +271,7 @@ export function ConsultationView({ id }: { id: string }) {
                   <ResultCard
                     view={view}
                     parsed={parsed}
+                    onEdit={() => router.push(editHref(id))}
                     actions={
                       <FeedbackBar
                         ref={fbRef}

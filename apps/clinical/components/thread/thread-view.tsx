@@ -22,6 +22,7 @@ import {
   useResult,
 } from "@/lib/queries";
 import { toResultView, type ResultView } from "@/lib/result-view";
+import { editHref } from "@/lib/edit-link";
 import { charCount, buildFollowUp } from "@/lib/thread/clarify-form";
 import type { Thread, Turn } from "@/lib/thread/read";
 import {
@@ -72,10 +73,13 @@ export function AnsweredTurn({
   parsed: ReturnType<typeof parseBody>;
   handles: TurnHandles;
 }) {
+  const router = useRouter();
   return (
     <ResultCard
       view={view}
       parsed={parsed}
+      // The consultation's own entries: the first question's form.
+      onEdit={() => router.push(editHref(rootId))}
       actions={
         <FeedbackBar
           ref={(h) => setHandle(handles, queryId, "fb", h)}
@@ -206,7 +210,11 @@ export function TurnBody({
         clarification={turn.clarification}
         canAnswer={canAnswer}
         sending={create.isPending}
-        sendError={create.isError ? turnErrorText(create.error) : null}
+        sendError={
+          create.isError
+            ? turnErrorText(create.error, thread.turnsPerHour)
+            : null
+        }
         sent={create.isSuccess ? (create.data?.status ?? null) : null}
         waitingHere={waitingHere}
         onSubmit={(t: TurnCreateIn) => create.send(t, true)}
@@ -305,7 +313,7 @@ export function Composer({
     (i) => i.kind === "turn" && i.payload.rootId === rootId,
   );
   const newConsultation = (
-    <Button variant="soft" onClick={() => router.push(`/?edit=${rootId}`)}>
+    <Button variant="soft" onClick={() => router.push(editHref(rootId))}>
       <MessageSquarePlus aria-hidden className="size-4" />
       Start a new consultation
     </Button>
@@ -433,7 +441,7 @@ export function Composer({
         {create.isError && (
           <div className="mt-3">
             <Banner tone="bad" title="Follow-up not sent">
-              {turnErrorText(create.error)}
+              {turnErrorText(create.error, thread.turnsPerHour)}
             </Banner>
           </div>
         )}

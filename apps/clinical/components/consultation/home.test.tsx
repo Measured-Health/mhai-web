@@ -6,6 +6,7 @@ import { Providers } from "@/app/providers";
 import type { QueryCreateIn } from "@/lib/api/contract";
 import { ApiError } from "@/lib/api/errors";
 import { __mockDraft, __seedMockDraft } from "@/lib/api/draft-mock-store";
+import { SAVE_AFTER_MS } from "@/lib/drafts/draft-context";
 import {
   askFromAlert,
   patientFromAlert,
@@ -38,6 +39,7 @@ vi.mock("@/lib/api/lookup", () => ({
 }));
 
 import Page from "@/app/(clinical)/(clinician)/page";
+import { EDIT_NOTE } from "@/lib/edit-link";
 import { AppShell } from "@/components/shell/app-shell";
 
 const QUERY: QueryCreateIn = {
@@ -148,6 +150,30 @@ describe("Home", () => {
     expect(screen.getByLabelText(/^Specialty area/)).toHaveValue("Emergency");
     expect(screen.getByLabelText(/^Medical history/)).toHaveValue("Smoker");
     expect(screen.getByRole("radio", { name: "Male" })).toBeChecked();
+  });
+
+  it("Edit and resend: says so, refills exactly what was entered, and the corrected question replaces the form in the history", async () => {
+    search = new URLSearchParams("edit=q1&n=3");
+    await mount(
+      <Seeded>
+        <Page />
+      </Seeded>,
+    );
+    expect(
+      screen.getByRole("heading", { name: "Correct what you entered" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(EDIT_NOTE)).toBeInTheDocument();
+    const age = screen.getByLabelText(/^Age/);
+    await userEvent.clear(age);
+    await userEvent.type(age, "45");
+    await userEvent.click(screen.getByRole("button", { name: /Analyse/ }));
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/c/q2"));
+    expect(push).not.toHaveBeenCalledWith("/c/q2");
+    // Exactly what was entered, with the one correction.
+    expect(createQuery).toHaveBeenCalledWith(
+      { ...QUERY, patient_data: { ...QUERY.patient_data, age: 45 } },
+      expect.anything(),
+    );
   });
 
   it("offline, Analyse saves the question and shows Waiting to send in place", async () => {
@@ -284,6 +310,33 @@ describe("Home from a patient alert", () => {
       (createQuery.mock.calls[0] as unknown as [QueryCreateIn])[0]
         .clinical_question,
     ).toBe(values().question);
+  });
+
+  it("a limit reached (429) says so, keeps the form and saves nothing on this device", async () => {
+    createQuery.mockRejectedValueOnce(new ApiError(429, "rate_limited"));
+    arrive();
+    await act(async () => {
+      render(
+        <Providers auth={{ initialUser: TEST_USER }}>
+          <Page />
+        </Providers>,
+      );
+    });
+    await userEvent.click(screen.getByRole("button", { name: /Analyse/ }));
+    expect(
+      await screen.findByText(
+        "Too many questions are being answered at this hospital right now. Wait a minute and send it again. Your answers are still here.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't send your question")).toBeNull();
+    expect(screen.queryByText(/Check your connection/)).toBeNull();
+    expect(
+      screen.queryByText(/Saved on this device|Waiting to send/),
+    ).toBeNull();
+    expect(screen.getByLabelText(/^Clinical question/)).toHaveValue(
+      values().question,
+    );
+    expect(createQuery).toHaveBeenCalledTimes(1);
   });
 
   it("leaves the prefill editable", async () => {
@@ -896,6 +949,25 @@ describe("Home after a sign-out (draft autosave, core 1.49.0)", () => {
       expect(__mockDraft(TEST_USER.username)).toBeUndefined(),
     );
   });
+
+  it("a question typed then sent doesn't come back as a kept draft", async () => {
+    __seedMockDraft(TEST_USER.username, { fields: FIELDS });
+    await signedIn();
+    await screen.findByText(
+      "We kept the question you were writing when you were signed out",
+    );
+    await userEvent.type(screen.getByLabelText(/^Clinical question/), " Now?");
+    // The typing schedules a save; sending must cancel it, not let it land
+    // after the page has moved on.
+    await userEvent.click(screen.getByRole("button", { name: /Analyse/ }));
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/c/q2"));
+    await new Promise((r) => setTimeout(r, SAVE_AFTER_MS + 1_000));
+    // Only this question is checked: an earlier test's page can still save
+    // its own draft into the shared mock store while this one waits.
+    expect(
+      __mockDraft(TEST_USER.username)?.fields.question ?? "",
+    ).not.toContain("Now?");
+  }, 15_000);
 
   it("no draft: a fresh form and no notice", async () => {
     await signedIn();

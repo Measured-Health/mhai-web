@@ -15,13 +15,18 @@ export function resultAsText(
   // A caution banner already says "Use with caution": don't repeat it.
   if (m.confidence && m.confidence.label !== m.banner?.title)
     out.push(m.confidence.label);
-  if (m.summary) out.push("", m.summary);
+  if (m.summary) out.push("", `${m.summary}${refText(m.summaryRefs)}`);
   if (m.steps.length) {
     out.push("", "Recommended next steps:");
-    for (const s of m.steps)
+    let group: string | null = null;
+    for (const s of m.steps) {
+      // The step-by-step format: a heading each time the kind changes.
+      if (s.group && s.group !== group) out.push(`${s.group}:`);
+      group = s.group;
       out.push(
-        `${s.n}. ${s.text}${s.ref ? ` [${s.ref}]` : ""}${s.note ? ` (${s.note})` : ""}`,
+        `${s.n}. ${s.text}${refText(s.refs)}${s.note ? ` (${s.note})` : ""}`,
       );
+    }
   }
   if (m.sources.length)
     out.push(
@@ -40,3 +45,6 @@ export function resultAsText(
   );
   return out.join("\n");
 }
+
+/** " [1] [2]": the sources a sentence cites, by their number. */
+const refText = (refs: number[]) => refs.map((r) => ` [${r}]`).join("");

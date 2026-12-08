@@ -132,6 +132,12 @@ const BADGE: Record<SourceStatus, readonly [string, string]> = {
 export function SourceCards({ view }: { view: ResultView }) {
   const { source } = useHighlight();
   // The references below name what was cited.
+  if (view.draft === "hidden")
+    return (
+      <p className="text-[12.5px] text-ink-3">
+        No sources are shown: MHAI gave no answer for this question.
+      </p>
+    );
   if (!view.sources.length && view.references.length) return null;
   if (!view.sources.length)
     return (

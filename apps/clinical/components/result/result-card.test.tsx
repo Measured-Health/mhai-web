@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ClinicalResultOut } from "@/lib/api/contract";
 import { FIXTURES } from "@/lib/api/fixtures";
@@ -49,8 +50,11 @@ describe("ResultCard", () => {
       ),
     ).toBeInTheDocument();
   });
-  it("review: red banner, no confidence pill, 'possible assessment', removed claim struck through", () => {
+  it("review: red banner, no confidence pill, 'possible assessment', removed claim struck through", async () => {
     renderFor(FIXTURES.review);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show the unverified draft" }),
+    );
     expect(screen.getByRole("alert")).toHaveTextContent(
       "This result needs clinician review before any clinical action is taken",
     );
@@ -154,13 +158,16 @@ describe("ResultCard", () => {
     expect(screen.queryByText(/Verified/)).toBeNull();
     expect(screen.getByText(/12-lead ECG/)).toBeInTheDocument();
   });
-  it("renders with an empty answer: plain message, no empty body chrome", () => {
+  it("renders with an empty answer: plain message, no empty body chrome", async () => {
     renderFor({
       ...FIXTURES.review,
       response_text: "",
       response_available: false,
       citations: [],
     });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show the unverified draft" }),
+    );
     expect(screen.getByText(/No written answer is shown/)).toBeInTheDocument();
     expect(
       screen.queryByText(
@@ -235,6 +242,115 @@ describe("ResultCard, contract v1.2.0", () => {
     expect(screen.queryByText(/^Drafted by/)).toBeNull();
     expect(screen.queryByText(/were masked/)).toBeNull();
   });
+  it("shows the step-by-step format as headed, numbered steps with citation chips", () => {
+    const claim = "STEP 2 - MANAGE: Give oral fluids [KB#6500003].";
+    renderFor({
+      ...FIXTURES.high,
+      response_text: `ANSWER: STEP 1 - ASSESS: Check the temperature [KB#6500003]. ${claim}`,
+      citations: [
+        {
+          ...FIXTURES.high.citations[0]!,
+          chunk_id: "KB#6500003",
+          source_title: "Synthetic fever guideline",
+          claim_text: claim,
+          action: "PASS",
+        },
+      ],
+    });
+    expect(screen.getByRole("heading", { name: "Assess" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Manage" })).toBeInTheDocument();
+    const lists = screen.getAllByRole("list");
+    expect(lists[1]).toHaveAttribute("start", "2");
+    expect(screen.getByText("Check the temperature.")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Verified: Synthetic fever guideline",
+      }),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/KB#|STEP \d|ANSWER:/);
+  });
+});
+
+describe("ResultCard, escalations (core 1.53.0 escalation_reasons)", () => {
+  const draftWords = /IV potassium 40 mmol/;
+  it("every escalation starts with the draft closed, and opens it on request", async () => {
+    renderFor({
+      ...FIXTURES.review,
+      escalation_reasons: ["missing_information"],
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Details MHAI needs to answer this safely were missing from the question.",
+    );
+    expect(screen.queryByText(draftWords)).toBeNull();
+    expect(
+      screen.queryByRole("heading", { name: FIXTURES.review.diagnosis! }),
+    ).toBeNull();
+    const show = screen.getByRole("button", {
+      name: "Show the unverified draft",
+    });
+    expect(show).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(show);
+    expect(show).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByText("Possible assessment · not verified"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(draftWords)).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Hide the unverified draft" }),
+    );
+    expect(screen.queryByText(draftWords)).toBeNull();
+  });
+
+  it.each([
+    [["red_flag"], "Red-flag sign: escalate", /red-flag \(danger\) sign/],
+    [
+      ["outside_scope"],
+      "Not a question MHAI answers",
+      /doesn't look up other patients' records/,
+    ],
+    // A red flag wins over every other reason.
+    [["outside_scope", "red_flag"], "Red-flag sign: escalate", /red-flag/],
+  ])(
+    "%j: only the banner and the reason, never the draft",
+    (reasons, heading, why) => {
+      const { container } = renderFor({
+        ...FIXTURES.review,
+        escalation_reasons: reasons,
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent(why);
+      expect(
+        screen.getByRole("heading", { name: heading }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /unverified draft/ }),
+      ).toBeNull();
+      expect(container.textContent).not.toMatch(draftWords);
+      expect(container.textContent).not.toContain(FIXTURES.review.diagnosis!);
+      expect(container.textContent).not.toMatch(/Possible assessment|ICD-10/);
+    },
+  );
+
+  it("outside scope: says what MHAI answers, in plain words", () => {
+    renderFor({ ...FIXTURES.review, escalation_reasons: ["outside_scope"] });
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(
+      "MHAI doesn't answer this kind of question",
+    );
+    expect(alert).toHaveTextContent(
+      "MHAI answers clinical questions about the patient in front of you. It doesn't look up other patients' records or answer non-clinical requests.",
+    );
+    expect(alert).not.toHaveTextContent(/evidence|outside_scope/);
+  });
+
+  it("a degraded answer that didn't escalate keeps its draft open", () => {
+    renderFor({ ...FIXTURES.high, degraded: true });
+    expect(
+      screen.queryByRole("button", { name: /unverified draft/ }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "Unstable angina" }),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("ResultCard: Differs from the earlier answer (core 1.52.0)", () => {
@@ -271,5 +387,88 @@ describe("ResultCard: Differs from the earlier answer (core 1.52.0)", () => {
   it("shows nothing on a first question", () => {
     show(false);
     expect(screen.queryByText("Differs from the earlier answer")).toBeNull();
+  });
+});
+
+describe("ResultCard: Differs from the earlier answer with steps, a closed draft and Edit and resend", () => {
+  const claim = "STEP 2 - MANAGE: Give oral fluids [KB#6500003].";
+  const stepsAnswer: ClinicalResultOut = {
+    ...FIXTURES.high,
+    response_text: `ANSWER: STEP 1 - ASSESS: Check the temperature [KB#6500003]. ${claim}`,
+    citations: [
+      {
+        ...FIXTURES.high.citations[0]!,
+        chunk_id: "KB#6500003",
+        source_title: "Synthetic fever guideline",
+        claim_text: claim,
+        action: "PASS",
+        changed_from_earlier: true,
+      },
+    ],
+  };
+  const markAll = (r: ClinicalResultOut): ClinicalResultOut => ({
+    ...r,
+    citations: r.citations.map((c) => ({ ...c, changed_from_earlier: true })),
+  });
+  const show = (r: ClinicalResultOut, onEdit?: () => void) =>
+    render(
+      <HighlightProvider>
+        <ResultCard
+          view={toResultView(r)}
+          parsed={parseBody(r.response_text, r.citations, true)}
+          onEdit={onEdit}
+        />
+      </HighlightProvider>,
+    );
+
+  it("marks the changed numbered step under its heading, beside its citation chip", () => {
+    show(stepsAnswer);
+    const notes = screen.getAllByText("Differs from the earlier answer");
+    expect(notes).toHaveLength(1);
+    const li = notes[0]!.closest("li")!;
+    expect(li).toHaveTextContent("Give oral fluids.");
+    expect(li.closest("ol")).toHaveAttribute("start", "2");
+    expect(screen.getByRole("heading", { name: "Manage" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Verified: Synthetic fever guideline",
+      }),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/KB#|STEP \d|ANSWER:/);
+  });
+
+  it("stays inside a closed draft until it is opened, and never on a removed step", async () => {
+    show(markAll(FIXTURES.review));
+    expect(screen.queryByText("Differs from the earlier answer")).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show the unverified draft" }),
+    );
+    // Step 1 (needs review) keeps the notice; step 2 (removed) has none.
+    expect(screen.getAllByText("Differs from the earlier answer")).toHaveLength(
+      1,
+    );
+    for (const s of document.querySelectorAll("li s"))
+      expect(s.closest("li")).not.toHaveTextContent("Differs");
+  });
+
+  it.each([["red_flag"], ["outside_scope"]])(
+    "%s: no draft, so no notice",
+    (reason) => {
+      show({ ...markAll(FIXTURES.review), escalation_reasons: [reason] });
+      expect(screen.queryByText("Differs from the earlier answer")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: /unverified draft/ }),
+      ).toBeNull();
+    },
+  );
+
+  it("keeps Edit and resend beside a marked follow-up", async () => {
+    const onEdit = vi.fn();
+    show(stepsAnswer, onEdit);
+    expect(screen.getByText("Differs from the earlier answer")).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Edit and resend" }),
+    );
+    expect(onEdit).toHaveBeenCalledOnce();
   });
 });

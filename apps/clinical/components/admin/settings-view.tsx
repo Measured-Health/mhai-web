@@ -31,7 +31,7 @@ import { AdminFrame } from "./admin-frame";
 import {
   IC_TITLE,
   InteractiveSection,
-  interactiveOf,
+  hasInteractive,
 } from "./interactive-settings";
 import { StepUpDialog } from "./step-up-fields";
 
@@ -324,7 +324,7 @@ export function SettingsView() {
           </Setting>
         </Section>
 
-        {interactiveOf(data) && (
+        {hasInteractive(data) && (
           <Section title={IC_TITLE}>
             <InteractiveSection
               data={data}
