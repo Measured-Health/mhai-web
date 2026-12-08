@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Edit and resend on every answer.** Doctors found it hard to go back and correct what they had entered (evaluation, 3 Dec). Every answer, first question and follow-ups alike, now has "Entered something wrong? Edit and resend". It opens the consultation form filled in with exactly what was entered for the consultation (the `?edit=` path), headed "Edit and resend · Correct what you entered", so the doctor corrects it and sends without retyping. Each click opens a fresh form, even when the page was kept from an earlier edit (`?n=`, a counter: no patient data in the address). The corrected question replaces the form in the browser history, so Back goes to the earlier answer, never to an emptied form. Back and Forward to a form being edited keep what was typed. "Start a new consultation" on a closed consultation and "Edit question" on a question that couldn't complete use the same fresh form.
+
 - **A sent question no longer comes back as a kept draft.** Sending cleared the form but left the 5-second auto-save timer running, so it saved the sent question again after the page moved on, and a reload showed "We kept the question you were writing when you were signed out" with it. Sending (and saving to send offline) now discards the draft and its pending save. Seen on the live site on 3 Dec.
 
 ### Fixed

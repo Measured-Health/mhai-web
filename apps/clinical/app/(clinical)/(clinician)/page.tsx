@@ -29,6 +29,7 @@ import {
 import type { PatientLink } from "@/lib/patient-link";
 import { useOutbox } from "@/lib/offline/outbox-context";
 import { useSubmitQuery } from "@/lib/queries";
+import { EDIT_NOTE } from "@/lib/edit-link";
 import { titleFor, useSession } from "@/lib/session-store";
 
 // Next keeps this page mounted (hidden) across navigations, so form state is
@@ -40,10 +41,12 @@ import { titleFor, useSession } from "@/lib/session-store";
 // Once it syncs, the page moves on to /c/<real id>.
 function Home({
   editId,
+  editNonce,
   waitingId,
   prefillToken,
 }: {
   editId: string | null;
+  editNonce: string | null;
   waitingId: string | null;
   prefillToken: string | null;
 }) {
@@ -53,6 +56,8 @@ function Home({
   const outbox = useOutbox();
   const { user, dismissNotice } = useAuth();
   const editing = editId ? session.get(editId) : undefined;
+  // Edit and resend of a question that was sent: the form says so.
+  const resending = Boolean(editing && !editing.pending);
   const waiting = waitingId ? session.get(waitingId) : undefined;
   const real = waitingId ? outbox.resolved[waitingId] : undefined;
   // "Ask MHAI about it": a form waiting in memory, found by its token (R3).
@@ -146,9 +151,10 @@ function Home({
     if (editing) clearPrefill();
     const rest = new URLSearchParams();
     if (editId) rest.set("edit", editId);
+    if (editId && editNonce) rest.set("n", editNonce);
     if (waitingId) rest.set("waiting", waitingId);
     router.replace(rest.size ? `/?${rest}` : "/");
-  }, [prefillToken, editing, editId, waitingId, router]);
+  }, [prefillToken, editing, editId, editNonce, waitingId, router]);
 
   const save = async (q: QueryCreateIn) => {
     const localId = await outbox.queueQuery(q);
@@ -263,7 +269,11 @@ function Home({
           draft.discard();
           restart(emptyForm);
           submit.reset();
-          router.push(`/c/${query_id}`);
+          // Edit and resend: the corrected question takes the form's place
+          // in the history, so Back goes to the earlier answer, never to an
+          // emptied form.
+          if (editing) router.replace(`/c/${query_id}`);
+          else router.push(`/c/${query_id}`);
         }),
     });
 
@@ -301,7 +311,7 @@ function Home({
   return (
     <>
       <TopBar
-        title="New consultation"
+        title={resending ? "Edit and resend" : "New consultation"}
         sub={dirty ? "Draft · not submitted" : undefined}
         leading={<MenuButton />}
       />
@@ -322,14 +332,17 @@ function Home({
           ) : (
             <div className="mx-auto max-w-[700px]">
               <p className="text-[11px] font-semibold uppercase tracking-[.1em] text-mint">
-                New consultation
+                {resending ? "Edit and resend" : "New consultation"}
               </p>
               <h2 className="font-display text-[40px] font-black leading-none">
-                What&apos;s going on with your patient?
+                {resending
+                  ? "Correct what you entered"
+                  : "What's going on with your patient?"}
               </h2>
               <p className="mb-5 mt-1.5 text-[14.5px] text-ink-2">
-                Three quick sections. The more detail you give, the better the
-                answer.
+                {resending
+                  ? EDIT_NOTE
+                  : "Three quick sections. The more detail you give, the better the answer."}
               </p>
               {restored && (
                 <div className="mb-4">
@@ -499,12 +512,15 @@ function HomeRoute() {
   // `?prefill=<token>`: "Ask MHAI about it" on a patient alert (Plan 5a).
   const params = useSearchParams();
   const editId = params.get("edit");
+  // Each Edit and resend opens a fresh form (lib/edit-link.ts).
+  const editNonce = params.get("n");
   const waitingId = params.get("waiting");
   const prefillToken = params.get("prefill");
   return (
     <Home
-      key={`${editId ?? ""}|${waitingId ?? ""}`}
+      key={`${editId ?? ""}|${editNonce ?? ""}|${waitingId ?? ""}`}
       editId={editId}
+      editNonce={editNonce}
       waitingId={waitingId}
       prefillToken={prefillToken}
     />

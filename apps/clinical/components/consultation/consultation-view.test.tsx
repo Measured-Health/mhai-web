@@ -195,7 +195,9 @@ describe("ConsultationView", () => {
     await userEvent.click(
       screen.getByRole("button", { name: /Edit question/ }),
     );
-    expect(push).toHaveBeenCalledWith("/?edit=q1");
+    expect(push).toHaveBeenCalledWith(
+      expect.stringMatching(/^\/\?edit=q1&n=\d+$/),
+    );
   });
 
   it.each([
@@ -245,7 +247,9 @@ describe("ConsultationView", () => {
     await userEvent.click(
       screen.getByRole("button", { name: /Edit question/ }),
     );
-    expect(push).toHaveBeenCalledWith("/?edit=q1");
+    expect(push).toHaveBeenCalledWith(
+      expect.stringMatching(/^\/\?edit=q1&n=\d+$/),
+    );
   });
 
   it("Try again resubmits the same inputs and opens the new consultation", async () => {
@@ -291,6 +295,31 @@ describe("ConsultationView", () => {
         screen.getByRole("complementary", { name: "Evidence and safety" }),
       ).getAllByText(/Sources used/i).length,
     ).toBeGreaterThan(0);
+  });
+
+  it("every answer offers Edit and resend, which opens a fresh pre-filled form", async () => {
+    status.mockReturnValue({
+      status: "completed",
+      progress: 1,
+      stage: null,
+      stalled: false,
+      error: null,
+    });
+    result.mockReturnValue({ data: FIXTURES.high, isError: false });
+    mount();
+    const card = (
+      await screen.findByRole("heading", {
+        name: FIXTURES.high.diagnosis!,
+        level: 2,
+      })
+    ).closest("article")!;
+    const edit = within(card).getByRole("button", { name: "Edit and resend" });
+    await userEvent.click(edit);
+    await userEvent.click(edit);
+    const [a, b] = push.mock.calls.map((c) => String(c[0]));
+    expect(a).toMatch(/^\/\?edit=q1&n=\d+$/);
+    // A fresh form each time, never the one left from the last edit.
+    expect(b).not.toBe(a);
   });
 
   it("records the confidence label the screen showed, or null when it showed none", async () => {
