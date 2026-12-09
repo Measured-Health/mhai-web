@@ -942,3 +942,17 @@ describe("invites, resets, removal and reminders (core 1.33.0)", () => {
     expect(item("C-118").assigned_to).toBeNull();
   });
 });
+
+describe("Paste your clinical notes (core 1.54.0)", () => {
+  it("is on in the demo and turns off at once, with no code", async () => {
+    const a = mockAdminAs(DEMO_EMAILS.director);
+    expect((await a.getSettings()).notes_input).toEqual({ enabled: true });
+    const off = await a.switchOffNotesInput();
+    expect(off.notes_input).toEqual({ enabled: false });
+    expect(SETTINGS_SCHEMA.safeParse(off).success).toBe(true);
+    // Already off: the same answer.
+    expect((await a.switchOffNotesInput()).notes_input).toEqual({
+      enabled: false,
+    });
+  });
+});

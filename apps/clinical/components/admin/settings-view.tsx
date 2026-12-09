@@ -33,6 +33,11 @@ import {
   InteractiveSection,
   hasInteractive,
 } from "./interactive-settings";
+import {
+  hasNotesInput,
+  NOTES_SETTINGS_TITLE,
+  NotesInputSection,
+} from "./notes-input-settings";
 import { StepUpDialog } from "./step-up-fields";
 
 type Changes = Partial<SettingsEditable> &
@@ -332,6 +337,12 @@ export function SettingsView() {
               set={setIc}
               online={online}
             />
+          </Section>
+        )}
+
+        {hasNotesInput(data) && (
+          <Section title={NOTES_SETTINGS_TITLE}>
+            <NotesInputSection data={data} online={online} />
           </Section>
         )}
 

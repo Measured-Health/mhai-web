@@ -2,6 +2,11 @@
 
 The frontend was called finished for the team demo on 23 Oct 2026. Everything below is what's left. Remove an entry once it's done or decided.
 
+## Added 9 Dec 2026
+
+- **Paste your clinical notes: clinical and product review before any hospital is switched on** (core design §14 Q1, §15.6). Built off by default (PR 4). Needs: the clinical lead's sign-off of core's lexicon, the Pidgin table and the evaluation gates; the product owner on the wording ("From your notes", "Not found in your notes", "Couldn't read these abbreviations", the tick, the error messages); and a decision on whether the notes should sit beside the form on wide screens rather than above it. Then a platform admin turns it on for one hospital.
+- **Paste your clinical notes: show the original notes on the result or in print?** Not in v1 (core design D6, Q2): needs its own retention and privacy review.
+
 ## Added 27 Nov 2026
 
 - **Scanned records: image to text, handwriting, PDF to text (owner, 27 Nov): to do, not started** (mhai-multiagent TODO, documents service section; the documents work stays paused). The upload and review screens from the documents PR 5 hand-off (`docs/handoffs/2026-11-18-documents-pr5-mhai-web.md`) wait for it.

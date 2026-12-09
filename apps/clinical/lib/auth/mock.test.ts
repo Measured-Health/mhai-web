@@ -34,7 +34,12 @@ describe("mock auth client", () => {
               backup: false,
               trustDevice: false,
             })) && (await c.getSession())!.user;
-      expect(user.features).toEqual({ analysis: true, named: true });
+      expect(user.features).toEqual({
+        analysis: true,
+        named: true,
+        // "Paste your clinical notes": the demo's clinicians only.
+        ...(user.roles.includes("clinician") ? { notes: true } : {}),
+      });
     }
     expect(DEMO_EMAILS.analyst).toBe("analyst.adeyemi@pilot-hospital.example");
     expect(SAMPLE_ACCOUNTS).toContainEqual({

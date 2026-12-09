@@ -53,6 +53,7 @@ import {
   type ModelPolicyMockOptions,
 } from "./mock-model-policy";
 import { interactiveMock } from "./mock-interactive";
+import { notesInputMock } from "./mock-notes-input";
 import {
   emrRuleSetMock,
   type EmrRuleSetMockOptions,
@@ -1233,6 +1234,7 @@ export function createMockPlatform({
     ...analysisMock(core, { analysis }),
     ...modelPolicyMock(core, { cloudProviders, ownModelAllowed }),
     ...interactiveMock(core),
+    ...notesInputMock(core),
     ...emrRuleSetMock(core, { emrEnabled }),
   };
 }

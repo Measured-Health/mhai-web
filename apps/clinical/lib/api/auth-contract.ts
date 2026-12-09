@@ -25,8 +25,13 @@ export interface ApiUser {
   /**
    * Switches the API turned on for this person (assumed). `named_access`
    * (Plan 11) counts only with Analysis on and the named sign-off key set.
+   * `notes_input` (core 1.54.0): "Paste your clinical notes".
    */
-  features?: { analysis?: boolean; named_access?: boolean };
+  features?: {
+    analysis?: boolean;
+    named_access?: boolean;
+    notes_input?: boolean;
+  };
 }
 export interface ApiLoginOk {
   access_token: string;

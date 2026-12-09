@@ -22,6 +22,7 @@ import type { Role, User } from "@/lib/auth/types";
 import { TEST_USER } from "@/tests/auth-wrapper";
 import { DELETE, GET, PATCH, POST, PUT } from "./[...path]/route";
 import { drillKey } from "@/tests/drill";
+import { MOCK_NOTES_EXAMPLE, readMockNotes } from "@/lib/api/mock-notes";
 
 /** A drill key, and a list core 1.19.0 could send for it. */
 const KEY = drillKey("sex-female");
@@ -697,6 +698,7 @@ describe("hospital admin routes", () => {
     ["PATCH", ["staff", "s-1"]],
     ["PATCH", ["settings"]],
     ["POST", ["settings", "interactive", "off"]],
+    ["POST", ["settings", "notes-input", "off"]],
     ["DELETE", ["staff", "s-1"]],
   ])("forwards %s %j for a hospital admin", async (method, path) => {
     await as(["hospital_admin"]);
@@ -736,6 +738,11 @@ describe("hospital admin routes", () => {
     ["POST", ["settings", "x", "off"]],
     ["POST", ["alert-settings", "interactive", "off"]],
     ["POST", ["settings", "interactive", "off", "x"]],
+    ["GET", ["settings", "notes-input", "off"]],
+    ["POST", ["settings", "notes-input", "on"]],
+    ["POST", ["settings", "notes-input"]],
+    ["DELETE", ["settings", "notes-input", "off"]],
+    ["POST", ["settings", "notes_input", "off"]],
     ["PATCH", ["usage"]],
     ["POST", ["activity"]],
     ["GET", ["usage", "x"]],
@@ -875,6 +882,11 @@ describe("hospital admin routes", () => {
         await POST(
           send("POST", "{}"),
           ctx("hospital", "settings", "interactive", "off"),
+        ),
+        // So is turning "Paste your clinical notes" off.
+        await POST(
+          send("POST", "{}"),
+          ctx("hospital", "settings", "notes-input", "off"),
         ),
       ]) {
         expect(res.status).toBe(403);
@@ -3148,5 +3160,238 @@ describe("interactive consultations (core 1.51.0): exact shapes, checked bodies"
         : await POST(keyed({ rating: "needed" }), ctx(...path));
     expect(res.status).toBe(404);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("paste your clinical notes (core 1.54.0)", () => {
+  // Synthetic notes only. The reply is the demo's reading of them, which
+  // core's NotesExtractOut shape matches.
+  const NOTES = JSON.stringify({ notes: MOCK_NOTES_EXAMPLE });
+  const REPLY = readMockNotes(MOCK_NOTES_EXAMPLE);
+  const as = (
+    roles: Role[] = ["clinician"],
+    { mfaEnabled = true, notes = true } = {},
+  ) =>
+    writeSession({
+      token: "tok",
+      expiresAt: Date.now() + 10 * 60_000,
+      user: {
+        ...TEST_USER,
+        roles,
+        mfaEnabled,
+        ...(notes ? { features: { analysis: false, notes: true } } : {}),
+      },
+      steps: [],
+    });
+  const extract = (
+    body: string,
+    {
+      url = "http://demo.test/api/v1/notes/extract",
+      origin = "http://demo.test",
+    } = {},
+  ) =>
+    new Request(url, {
+      method: "POST",
+      headers: {
+        host: "demo.test",
+        origin,
+        "content-type": "application/json",
+      },
+      body,
+    });
+  const at = ctx("notes", "extract");
+
+  it("forwards only {notes}, in the body, and reads the reply strictly", async () => {
+    await as();
+    fetchMock.mockResolvedValueOnce(
+      Response.json(REPLY, { headers: { "Cache-Control": "no-store" } }),
+    );
+    const res = await POST(extract(NOTES), at);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(await res.json()).toEqual(REPLY);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://api.test/api/v1/notes/extract");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({
+      notes: MOCK_NOTES_EXAMPLE,
+    });
+    expect(Object.keys(init.headers as object).sort()).toEqual(
+      onNats
+        ? ["Authorization", "Content-Type", "X-MHAI-Audience"]
+        : ["Accept", "Authorization", "Content-Type"],
+    );
+  });
+
+  it("takes 6,000 characters counted as code points, not UTF-16 units", async () => {
+    await as();
+    fetchMock.mockResolvedValueOnce(Response.json(REPLY));
+    // 6,000 emoji: 12,000 UTF-16 units, 24,000 bytes, within the 32 KiB cap.
+    const res = await POST(
+      extract(JSON.stringify({ notes: "\u{1F912}".repeat(6000) })),
+      at,
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it.each([
+    ["no notes", "{}"],
+    ["empty notes", JSON.stringify({ notes: "" })],
+    ["only white space", JSON.stringify({ notes: "  \n\t " })],
+    ["6,001 characters", JSON.stringify({ notes: "a".repeat(6001) })],
+    ["a number", JSON.stringify({ notes: 33 })],
+    ["a list", JSON.stringify({ notes: ["33F"] })],
+    [
+      "a hospital id",
+      JSON.stringify({ notes: "33F c/o fever", hospital_id: "h2" }),
+    ],
+    [
+      "a patient id",
+      JSON.stringify({ notes: "33F c/o fever", patient_id: "p1" }),
+    ],
+    ["bad JSON", "not json"],
+    ["no body", ""],
+  ])("refuses %s before upstream, 422", async (_, body) => {
+    await as();
+    const res = await POST(extract(body), at);
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({ code: "validation_failed" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a body over 32 KiB (413) and notes in the address (422)", async () => {
+    await as();
+    const big = await POST(
+      extract(JSON.stringify({ notes: "\u0007".repeat(6000) })),
+      at,
+    );
+    expect(big.status).toBe(413);
+    const query = await POST(
+      extract(NOTES, {
+        url: "http://demo.test/api/v1/notes/extract?notes=33F",
+      }),
+      at,
+    );
+    expect(query.status).toBe(422);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("serves no other shape under notes", async () => {
+    await as();
+    for (const [method, path] of [
+      ["GET", ["notes", "extract"]],
+      ["POST", ["notes"]],
+      ["POST", ["notes", "x"]],
+      ["POST", ["notes", "extract", "x"]],
+      ["PATCH", ["notes", "extract"]],
+      ["DELETE", ["notes", "extract"]],
+    ] as const) {
+      const req = new Request(`http://demo.test/api/v1/${path.join("/")}`, {
+        method,
+        headers: { host: "demo.test", origin: "http://demo.test" },
+        ...(method === "GET" || method === "DELETE" ? {} : { body: NOTES }),
+      });
+      const handler = { GET, POST, PATCH, DELETE }[method];
+      const res = await handler(req, ctx(...path));
+      expect(res.status).toBe(404);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("is off (404) unless sign-in said so; a clinician's, on two-step, from this app's own pages", async () => {
+    await as(["clinician"], { notes: false });
+    const off = await POST(extract(NOTES), at);
+    expect(off.status).toBe(404);
+    expect(await off.json()).toEqual({ code: "not_found" });
+    await as(["hospital_admin"]);
+    expect((await POST(extract(NOTES), at)).status).toBe(403);
+    await as(["admin"]);
+    expect((await POST(extract(NOTES), at)).status).toBe(403);
+    await as(["clinician"], { mfaEnabled: false });
+    const noMfa = await POST(extract(NOTES), at);
+    expect(noMfa.status).toBe(403);
+    expect(await noMfa.json()).toEqual({ code: "mfa_required" });
+    await as();
+    expect(
+      (await POST(extract(NOTES, { origin: "http://evil.test" }), at)).status,
+    ).toBe(403);
+    jar.values.clear();
+    expect((await POST(extract(NOTES), at)).status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [404, "not_found"],
+    [403, "forbidden"],
+    [403, "mfa_required"],
+    [422, "validation_failed"],
+    [503, "unavailable"],
+    [503, "not_ready"],
+    [500, "internal_error"],
+  ])("keeps core's %i to its code, never its text", async (status, code) => {
+    await as();
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ code, detail: "notes: 33F c/o fever x3/7" }, { status }),
+    );
+    const res = await POST(extract(NOTES), at);
+    expect(res.status).toBe(status);
+    expect(await res.text()).toBe(JSON.stringify({ code }));
+  });
+
+  it("passes on when to try again after 429, as checked seconds only", async () => {
+    await as();
+    for (const [header, body] of [
+      ["42", { code: "rate_limited", retry_after: 42 }],
+      ["0", { code: "rate_limited" }],
+      ["soon", { code: "rate_limited" }],
+    ] as const) {
+      fetchMock.mockResolvedValueOnce(
+        Response.json(
+          { code: "rate_limited", detail: "20 a minute" },
+          { status: 429, headers: { "Retry-After": header } },
+        ),
+      );
+      const res = await POST(extract(NOTES), at);
+      expect(res.status).toBe(429);
+      expect(await res.json()).toEqual(body);
+    }
+  });
+
+  it.each([
+    ["an extra key", { ...REPLY, notes: MOCK_NOTES_EXAMPLE }],
+    [
+      "a span past the end",
+      {
+        ...REPLY,
+        fields: {
+          ...REPLY.fields,
+          question: { text: "?x", spans: [[0, 99_000]], duration: null },
+        },
+      },
+    ],
+    [
+      "an unknown vital sign",
+      {
+        ...REPLY,
+        fields: {
+          ...REPLY.fields,
+          vitals: {
+            pain_score: { value: 5, text: "5", raw: "5", spans: [[0, 1]] },
+          },
+        },
+      },
+    ],
+    ["a list", [REPLY]],
+    ["not JSON", "<html>"],
+  ])("fails closed on %s (502)", async (_, reply) => {
+    await as();
+    fetchMock.mockResolvedValueOnce(
+      typeof reply === "string"
+        ? new Response(reply, { status: 200 })
+        : Response.json(reply),
+    );
+    const res = await POST(extract(NOTES), at);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ code: "bad_gateway" });
   });
 });

@@ -34,6 +34,7 @@ import {
   readTeamMember,
 } from "./admin-schema";
 import { readHospitalInteractive } from "./interactive-contract";
+import { readHospitalNotesInput } from "./notes-input-contract";
 import { readModelPolicy } from "./model-policy-contract";
 import { readEmrRuleSet } from "./emr-rule-set-contract";
 import { readGuardrailPeriods } from "../analytics/guardrails";
@@ -359,6 +360,14 @@ export function createLivePlatformClient({
     setInteractive: (x, b, o) =>
       ok(h(x, "/interactive"), "PUT", b, o).then((r) =>
         readHospitalInteractive(r, x),
+      ),
+    // "Paste your clinical notes" (core 1.54.0): read through the reader,
+    // which fails closed. The code goes in the body only when turning on.
+    getNotesInput: (x) =>
+      ok(h(x, "/notes-input")).then((r) => readHospitalNotesInput(r, x)),
+    setNotesInput: (x, b, o) =>
+      ok(h(x, "/notes-input"), "PUT", b, o).then((r) =>
+        readHospitalNotesInput(r, x),
       ),
     // The EMR rule set (core 1.20.0): read through the reader, which fails closed.
     getEmrRuleSet: (x) =>

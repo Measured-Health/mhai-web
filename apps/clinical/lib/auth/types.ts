@@ -32,9 +32,12 @@ export interface User {
   /**
    * Switches the API turned on for this person. Absent means off. `named`
    * (Plan 11) is present only when on: the API's `named_access` is true,
-   * Analysis is on and the named sign-off key is set.
+   * Analysis is on and the named sign-off key is set. `notes` ("Paste your
+   * clinical notes", core 1.54.0) is present only when the API's
+   * `notes_input` is true: a clinician with two-step on, at a hospital
+   * Measured Health switched it on for.
    */
-  features?: { analysis: boolean; named?: boolean };
+  features?: { analysis: boolean; named?: boolean; notes?: boolean };
 }
 
 /** First sign-in steps still to do, in this order. */

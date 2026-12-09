@@ -190,3 +190,42 @@ describe("stepsFor", () => {
     ).toEqual(["password", "terms"]);
   });
 });
+
+describe("toUser notes switch (core 1.54.0)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const clinician = {
+    username: "u",
+    role: "clinician",
+    roles: ["clinician"],
+    mfa_enabled: true,
+  };
+  it("is on only when the API says so, for a clinician with two-step on", () => {
+    const on = { ...clinician, features: { notes_input: true } };
+    expect(toUser(on).features).toEqual({ analysis: false, notes: true });
+    expect(toUser(clinician).features).toBeUndefined();
+    expect(
+      toUser({ ...on, mfa_enabled: false }).features?.notes,
+    ).toBeUndefined();
+    expect(
+      toUser({ ...on, role: "hospital_admin", roles: ["hospital_admin"] })
+        .features?.notes,
+    ).toBeUndefined();
+    for (const notes_input of [undefined, false, "true", 1])
+      expect(
+        toUser({
+          ...clinician,
+          features: { notes_input },
+        } as unknown as ApiUser).features,
+      ).toBeUndefined();
+  });
+  it("sits beside Analysis without turning it on", () => {
+    vi.stubEnv("ANALYSIS_SIGNED_OFF", "true");
+    const both = {
+      ...clinician,
+      features: { analysis: true, notes_input: true },
+    };
+    expect(toUser(both).features).toEqual({ analysis: true, notes: true });
+    const notesOnly = { ...clinician, features: { notes_input: true } };
+    expect(analysisOn(toUser(notesOnly))).toBe(false);
+  });
+});

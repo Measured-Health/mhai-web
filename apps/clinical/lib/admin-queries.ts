@@ -314,6 +314,24 @@ export function useUpdateSettings() {
 }
 
 /**
+ * Turns "Paste your clinical notes" off for the hospital: one step, no code
+ * (core 1.54.0). The reply is the settings, with it off.
+ */
+export function useSwitchOffNotesInput() {
+  const qc = useQueryClient();
+  return useKeyedMutation(
+    (_v: void, key) =>
+      getAdminClient().switchOffNotesInput({ idempotencyKey: key }),
+    {
+      onSuccess: (s) => qc.setQueryData(ADMIN_KEYS.settings, s),
+      onSettled: () => {
+        void qc.invalidateQueries({ queryKey: ADMIN_KEYS.activityAll });
+      },
+    },
+  );
+}
+
+/**
  * Switches follow-up and clarifying questions off for the hospital: one
  * step, no code (core 1.51.0). The reply is the settings, with it off.
  */

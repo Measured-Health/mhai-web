@@ -281,9 +281,13 @@ function userFor(login: string, roles: Role[], mfaEnabled: boolean): User {
     hospital: "Pilot Hospital",
     mfaEnabled,
     backupCodesLeft: mfaEnabled ? 1 : null,
-    // The demo has Analysis and named access on for everyone (live mode is
-    // gated on the server).
-    features: { analysis: true, named: true },
+    // The demo has Analysis and named access on for everyone, and "Paste
+    // your clinical notes" for clinicians (live mode is gated on the server).
+    features: {
+      analysis: true,
+      named: true,
+      ...(roles.includes("clinician") ? { notes: true } : {}),
+    },
   };
 }
 

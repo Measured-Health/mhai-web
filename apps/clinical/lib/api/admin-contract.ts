@@ -131,6 +131,13 @@ export interface HospitalSettingsOut {
    * never hides the rest of Settings.
    */
   interactive?: InteractiveSettings | null;
+  /**
+   * "Paste your clinical notes" (core 1.54.0): `enabled` when Measured
+   * Health turned it on for the hospital (and the deployment has it on). A
+   * hospital admin can only turn it off. Left out by an older core; `null`
+   * when it couldn't be read (the section still offers Turn off).
+   */
+  notes_input?: { enabled: boolean } | null;
 }
 
 /** The five interactive consultation limits, by core's names. */

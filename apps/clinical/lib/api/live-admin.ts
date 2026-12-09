@@ -106,6 +106,12 @@ export function createLiveAdminClient({
         SETTINGS_SCHEMA,
         await ok("/settings/interactive/off", "POST", {}, o),
       ),
+    // No code: turning off must be fast (core 1.54.0).
+    switchOffNotesInput: async (o) =>
+      read(
+        SETTINGS_SCHEMA,
+        await ok("/settings/notes-input/off", "POST", {}, o),
+      ),
     getUsage: async (period) =>
       read(USAGE_SCHEMA, await ok(`/usage?period=${id(period)}`)),
     listActivity: async (q) =>

@@ -181,6 +181,8 @@ const SHAPES: [Method, string][] = [
   ["PUT", "platform/hospitals/{id}/model-policy"],
   ["GET", "platform/hospitals/{id}/interactive"],
   ["PUT", "platform/hospitals/{id}/interactive"],
+  ["GET", "platform/hospitals/{id}/notes-input"],
+  ["PUT", "platform/hospitals/{id}/notes-input"],
   ["GET", "platform/hospitals/{id}/emr-rule-set"],
   ["PUT", "platform/hospitals/{id}/emr-rule-set"],
   ["POST", "platform/hospitals/{id}/invites"],
@@ -262,6 +264,9 @@ const VALID: Record<string, { query?: string; body?: string }> = {
   },
   "PUT platform/hospitals/{id}/interactive": {
     body: '{"position":"shadow","limits":{"follow_ups":3},"settings_version":2,"ceilings":{"open_hours":null},"mfa_code":"123456"}',
+  },
+  "PUT platform/hospitals/{id}/notes-input": {
+    body: '{"enabled":true,"mfa_code":"123456"}',
   },
   "PUT platform/hospitals/{id}/emr-rule-set": {
     body: '{"version":"0-synthetic","sha256":"5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e5a1e","mfa_code":"123456"}',
@@ -903,6 +908,54 @@ describe("platform API proxy", () => {
       "PUT",
       ["platform", "hospitals", "h1", "interactive"],
       { body: '{"position":"off"}' },
+    );
+    expect(write.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("paste your clinical notes: the write is checked strictly before upstream", async () => {
+    await session();
+    const put = (body: string) =>
+      call("PUT", ["platform", "hospitals", "h1", "notes-input"], { body });
+    fetchMock.mockImplementation(async () => Response.json({}));
+    for (const ok of [
+      '{"enabled":false}',
+      '{"enabled":true,"mfa_code":"123456"}',
+      '{"enabled":true,"backup_code":"abcd-efgh"}',
+    ])
+      expect((await put(ok)).status, ok).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    fetchMock.mockClear();
+    for (const bad of [
+      "{}",
+      '{"enabled":"true"}',
+      '{"enabled":1}',
+      '{"enabled":true,"hospital_id":"h2"}',
+      '{"position":"parser"}',
+      '{"enabled":true,"mfa_code":123456}',
+    ]) {
+      const res = await put(bad);
+      expect(res.status, bad).toBe(422);
+      expect(await res.json()).toEqual({ code: "validation_failed" });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("paste your clinical notes: an auditor reads it, but a PUT never goes upstream", async () => {
+    await session({ roles: ["auditor"] });
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
+    const read = await call("GET", [
+      "platform",
+      "hospitals",
+      "h1",
+      "notes-input",
+    ]);
+    expect(read.status).toBe(200);
+    fetchMock.mockClear();
+    const write = await call(
+      "PUT",
+      ["platform", "hospitals", "h1", "notes-input"],
+      { body: '{"enabled":false}' },
     );
     expect(write.status).toBe(403);
     expect(fetchMock).not.toHaveBeenCalled();

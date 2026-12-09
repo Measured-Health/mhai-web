@@ -80,6 +80,12 @@ export interface AdminClient {
    * them back on. Answers as `getSettings`.
    */
   switchOffInteractive(opts?: WriteOpts): Promise<HospitalSettingsOut>;
+  /**
+   * Turns "Paste your clinical notes" off for the hospital, at once and
+   * with no code (core 1.54.0). Only Measured Health can turn it back on.
+   * Answers as `getSettings`.
+   */
+  switchOffNotesInput(opts?: WriteOpts): Promise<HospitalSettingsOut>;
   getUsage(period: UsagePeriod): Promise<UsageOut>;
   listActivity(q: ActivityQuery): Promise<ActivityPageOut>;
   getOversight(): Promise<OversightOut>;
