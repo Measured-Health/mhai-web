@@ -44,6 +44,8 @@ const SHAPES: readonly (readonly [string, string])[] = [
   ["PUT", "platform/hospitals/{id}/model-policy"],
   ["GET", "platform/hospitals/{id}/interactive"],
   ["PUT", "platform/hospitals/{id}/interactive"],
+  ["GET", "platform/hospitals/{id}/notes-input"],
+  ["PUT", "platform/hospitals/{id}/notes-input"],
   ["GET", "platform/hospitals/{id}/emr-rule-set"],
   ["PUT", "platform/hospitals/{id}/emr-rule-set"],
   ["POST", "platform/hospitals/{id}/invites"],
@@ -300,6 +302,15 @@ const INTERACTIVE_IN = z
       (b.ceilings !== undefined && Object.keys(b.ceilings).length > 0),
   )
   .refine((b) => b.limits === undefined || b.settings_version !== undefined);
+/**
+ * "Paste your clinical notes" (core 1.54.0, `setHospitalNotesInput`): on or
+ * off, and the step-up code. Core decides that turning on needs the code.
+ */
+const NOTES_INPUT_IN = z.strictObject({
+  enabled: z.boolean(),
+  mfa_code: z.string().max(64).optional(),
+  backup_code: z.string().max(64).optional(),
+});
 /** A hold's reference and a lift's authority: a document reference. */
 const DOCUMENT_REFERENCE = z.string().regex(/^[A-Z]{2,8}-[0-9]{4}-[0-9]{2,8}$/);
 const STEP_UP = {
@@ -386,6 +397,7 @@ const BODIES: ReadonlyMap<string, z.ZodType> = new Map<string, z.ZodType>([
   ["PUT platform/hospitals/{id}/emr-rule-set", EMR_RULE_SET_IN],
   ["PUT platform/hospitals/{id}/model-policy", MODEL_POLICY_IN],
   ["PUT platform/hospitals/{id}/interactive", INTERACTIVE_IN],
+  ["PUT platform/hospitals/{id}/notes-input", NOTES_INPUT_IN],
   ["POST platform/team/invites", TEAM_INVITE_IN],
   ["PATCH platform/team/{id}", TEAM_ROLE_IN],
   ["POST platform/legal-holds", PLACE_HOLD_IN],

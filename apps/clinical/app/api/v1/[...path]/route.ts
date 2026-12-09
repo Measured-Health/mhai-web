@@ -9,6 +9,7 @@ import {
   DRAFT_SAVED,
 } from "@/lib/api/draft-schema";
 import { LOOKUP_IN, readLookup } from "@/lib/api/lookup-schema";
+import { NOTES_BODY_MAX, NOTES_IN, readNotes } from "@/lib/api/notes-schema";
 import { QUERY_CREATE_SCHEMA } from "@/lib/api/query-schema";
 import { RATING_SCHEMA, TURN_CREATE_SCHEMA } from "@/lib/api/turn-schema";
 import {
@@ -41,6 +42,7 @@ const ALLOWED = new Set([
   "analysis",
   "patients",
   "clarifications",
+  "notes",
 ]);
 // Anything else (HEAD, OPTIONS...) never reaches a read or write branch. PUT
 // is for `me/draft` only (shapeAllowed).
@@ -83,10 +85,15 @@ function hospitalShape(method: string, path: string[]): boolean {
       STAFF_ACTIONS.has(action ?? "")
     );
   }
-  // Switching follow-up and clarifying questions off (core 1.51.0): one
-  // POST, no code. Nothing else under settings.
+  // Switching follow-up and clarifying questions (core 1.51.0) or "Paste
+  // your clinical notes" (core 1.54.0) off: one POST, no code. Nothing
+  // else under settings.
   if (area === "settings" && n === 4)
-    return method === "POST" && id === "interactive" && action === "off";
+    return (
+      method === "POST" &&
+      (id === "interactive" || id === "notes-input") &&
+      action === "off"
+    );
   // Alert settings (Plan 13): one section per PATCH, no two-step code (D8).
   if (area === "settings" || area === "alert-settings")
     return n === 2 && (method === "GET" || method === "PATCH");
@@ -278,13 +285,13 @@ function refusal(
   retryAfter: string | null = null,
 ): object {
   const code = typeof p?.code === "string" ? p.code : "error";
-  // A follow-up past the clinician's questions an hour (core 1.53.0): when
-  // a slot frees, from `Retry-After`, whole seconds of 1 to 3600 only.
+  // A follow-up past the clinician's questions an hour (core 1.53.0), or
+  // notes read too often (core 1.54.0): when a slot frees, from
+  // `Retry-After`, whole seconds of 1 to 3600 only.
   if (
     status === 429 &&
     code === "rate_limited" &&
-    path[0] === "queries" &&
-    path[2] === "turns" &&
+    ((path[0] === "queries" && path[2] === "turns") || path[0] === "notes") &&
     retryAfter !== null &&
     /^\d{1,4}$/.test(retryAfter)
   ) {
@@ -535,6 +542,16 @@ const isTurn = (method: string, path: string[]) =>
   path[0] === "queries" &&
   path[2] === "turns";
 
+/**
+ * `POST notes/extract` (core 1.54.0): a clinician's notes read into the
+ * form's fields. The notes are only ever in the body.
+ */
+const isNotes = (method: string, path: string[]) =>
+  method === "POST" &&
+  path.length === 2 &&
+  path[0] === "notes" &&
+  path[1] === "extract";
+
 /** Only the shapes the clients use (Plans 3, 4 and 5a). */
 function shapeAllowed(method: string, path: string[]): boolean {
   if (!METHODS.has(method)) return false;
@@ -549,6 +566,7 @@ function shapeAllowed(method: string, path: string[]): boolean {
   const [first, second, third] = path;
   if (first === "queries") return queryShape(method, path);
   if (first === "clarifications") return isRating(method, path);
+  if (first === "notes") return isNotes(method, path);
   if (first === "corrections") {
     if (method === "GET")
       return (
@@ -639,6 +657,17 @@ async function handle(req: Request, ctx: RouteContext<"/api/v1/[...path]">) {
     if (new URL(req.url).search)
       return json(422, { code: "validation_failed" });
   }
+  const notes = isNotes(req.method, path);
+  if (notes) {
+    // Off unless sign-in said so (core checks both switches on every call
+    // too): the same 404 as when core has it off. Core takes it on a
+    // two-step session only, and never a query.
+    if (s.user.features?.notes !== true)
+      return json(404, { code: "not_found" });
+    if (s.user.mfaEnabled !== true) return json(403, { code: "mfa_required" });
+    if (new URL(req.url).search)
+      return json(422, { code: "validation_failed" });
+  }
   // An aggregate read's query, checked before anything goes upstream.
   const queryProblem = analysisQueryProblem(req, path);
   if (queryProblem) return json(422, { code: queryProblem });
@@ -714,6 +743,15 @@ async function handle(req: Request, ctx: RouteContext<"/api/v1/[...path]">) {
     } else if (draft) {
       // DELETE carries no body.
       if (text) return json(422, { code: "validation_failed" });
+    } else if (notes) {
+      // `{notes}` only, 1 to 6,000 characters, within its own cap; only the
+      // checked body is forwarded, and it is never logged.
+      if (Buffer.byteLength(text) > NOTES_BODY_MAX)
+        return json(413, { code: "too_large" });
+      const n = NOTES_IN.safeParse(parseJson(text));
+      if (!n.success) return json(422, { code: "validation_failed" });
+      body = JSON.stringify(n.data);
+      type = "application/json";
     } else if (lookup) {
       // `{mrn}` only, trimmed, of a safe length and characters (core 1.29.0).
       const l = LOOKUP_IN.safeParse(parseJson(text));
@@ -811,6 +849,29 @@ async function handle(req: Request, ctx: RouteContext<"/api/v1/[...path]">) {
     return withNewBackupCode(
       res,
       new Response(JSON.stringify(found), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      }),
+    );
+  }
+  if (notes) {
+    // The fields read from the notes, read strictly: anything else is 502
+    // and never reaches the browser. Never cached.
+    const read =
+      res.status === 200
+        ? readNotes(await res.json().catch(() => undefined))
+        : null;
+    if (!read) {
+      await res.body?.cancel().catch(() => {});
+      return withNewBackupCode(res, json(502, { code: "bad_gateway" }));
+    }
+    return withNewBackupCode(
+      res,
+      new Response(JSON.stringify(read), {
         status: 200,
         headers: {
           "Content-Type": "application/json",

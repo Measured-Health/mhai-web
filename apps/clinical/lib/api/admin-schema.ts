@@ -216,6 +216,9 @@ const INTERACTIVE_PART = z
     }),
   );
 
+/** "Paste your clinical notes" in Settings (core 1.54.0): `{enabled}` only. */
+const NOTES_INPUT_SCHEMA = z.strictObject({ enabled: z.boolean() });
+
 /**
  * `HospitalSettingsOut`. The rest of Settings is read strictly as before.
  * Core 1.51.0's `interactive` and its five `interactive_*` choice lists are
@@ -236,27 +239,41 @@ export const SETTINGS_SCHEMA = z
       interactive_turns_per_hour: z.unknown().optional(),
     }),
     interactive: z.unknown().optional(),
+    notes_input: z.unknown().optional(),
   })
-  .transform(({ limits, interactive, ...rest }): HospitalSettingsOut => {
-    const base = {
-      review_overdue_hours: limits.review_overdue_hours,
-      idle_timeout_minutes: limits.idle_timeout_minutes,
-    };
-    const choices = Object.fromEntries(IC_FIELDS.map((f) => [f, limits[f]]));
-    // An older core: none of it.
-    if (
-      interactive === undefined &&
-      IC_FIELDS.every((f) => limits[f] === undefined)
-    )
-      return { ...rest, limits: base };
-    const part = INTERACTIVE_PART.safeParse({ choices, interactive });
-    if (!part.success) return { ...rest, limits: base, interactive: null };
-    return {
-      ...rest,
-      limits: { ...base, ...part.data.choices },
-      interactive: part.data.interactive,
-    };
-  });
+  .transform(
+    ({ limits, interactive, notes_input, ...rest }): HospitalSettingsOut => {
+      // Core 1.54.0's "Paste your clinical notes", read on its own like
+      // `interactive`: left out by an older core, null when unreadable.
+      const notes =
+        notes_input === undefined
+          ? {}
+          : {
+              notes_input:
+                NOTES_INPUT_SCHEMA.safeParse(notes_input).data ?? null,
+            };
+      const base = {
+        review_overdue_hours: limits.review_overdue_hours,
+        idle_timeout_minutes: limits.idle_timeout_minutes,
+      };
+      const choices = Object.fromEntries(IC_FIELDS.map((f) => [f, limits[f]]));
+      // An older core: none of it.
+      if (
+        interactive === undefined &&
+        IC_FIELDS.every((f) => limits[f] === undefined)
+      )
+        return { ...rest, ...notes, limits: base };
+      const part = INTERACTIVE_PART.safeParse({ choices, interactive });
+      if (!part.success)
+        return { ...rest, ...notes, limits: base, interactive: null };
+      return {
+        ...rest,
+        ...notes,
+        limits: { ...base, ...part.data.choices },
+        interactive: part.data.interactive,
+      };
+    },
+  );
 
 const GUARDED = z
   .strictObject({ value: count.nullable(), suppressed: z.boolean() })

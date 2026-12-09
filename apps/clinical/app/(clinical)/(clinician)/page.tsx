@@ -31,6 +31,7 @@ import { useOutbox } from "@/lib/offline/outbox-context";
 import { QUESTION_LIMIT_TEXT, useSubmitQuery } from "@/lib/queries";
 import { isRateLimited } from "@mhai/api-client/errors";
 import { EDIT_NOTE } from "@/lib/edit-link";
+import { notesSwitchedOff, switchNotesOff } from "@/lib/notes/gate";
 import { titleFor, useSession } from "@/lib/session-store";
 
 // Next keeps this page mounted (hidden) across navigations, so form state is
@@ -107,6 +108,10 @@ function Home({
   // its patient is no longer available.
   const [restored, setRestored] = useState(false);
   const discardRef = useRef<HTMLButtonElement>(null);
+  // "Paste your clinical notes" (core 1.54.0): on only when sign-in said so,
+  // and never again this sign-in once core says it's off.
+  const [, setNotesOff] = useState(false);
+  const notesInput = user?.features?.notes === true && !notesSwitchedOff(user);
 
   const restart = (v: FormValues) => {
     setInitial(v);
@@ -459,6 +464,11 @@ function Home({
                 }}
                 onDirtyChange={setDirty}
                 onValuesChange={setValues}
+                notesInput={notesInput}
+                onNotesOff={() => {
+                  switchNotesOff(user);
+                  setNotesOff(true);
+                }}
                 onSubmit={async (q) => {
                   if (submit.isPending || saving.current) return;
                   saving.current = true;

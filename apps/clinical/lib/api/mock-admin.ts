@@ -292,6 +292,9 @@ function seedSettings(): HospitalSettingsOut {
         turns_per_hour: null,
       },
     },
+    // "Paste your clinical notes" (core 1.54.0): on in the demo, as its
+    // clinicians have it.
+    notes_input: { enabled: true },
   };
 }
 
@@ -1088,6 +1091,17 @@ export function createMockAdmin({
             available: false,
           },
         };
+        await log("admin", "settings_changed");
+      }
+      return copy(settings);
+    },
+
+    // Core 1.54.0: off at once, no code; only Measured Health turns it on.
+    async switchOffNotesInput() {
+      await wait();
+      if (!settings.notes_input) fail(404, "not_found");
+      if (settings.notes_input!.enabled) {
+        settings = { ...settings, notes_input: { enabled: false } };
         await log("admin", "settings_changed");
       }
       return copy(settings);

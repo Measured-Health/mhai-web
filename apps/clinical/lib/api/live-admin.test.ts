@@ -475,3 +475,33 @@ describe("live admin client (core 1.33.0)", () => {
     expect(unauthorized).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Paste your clinical notes in Settings (core 1.54.0)", () => {
+  it("turns it off with one POST and no code, and reads the part on its own", async () => {
+    const settings = await sample.getSettings();
+    json({ ...settings, notes_input: { enabled: false } });
+    const read = await client().switchOffNotesInput({
+      idempotencyKey: "k-notes-off",
+    });
+    expect(read.notes_input).toEqual({ enabled: false });
+    expect(call()[0]).toBe("/api/v1/hospital/settings/notes-input/off");
+    expect(call()[1].method).toBe("POST");
+    expect(JSON.parse(String(call()[1].body))).toEqual({});
+    // A part it can't read is null; the rest of Settings still reads.
+    for (const part of [
+      { enabled: "yes" },
+      { enabled: true, extra: 1 },
+      true,
+    ]) {
+      json({ ...settings, notes_input: part });
+      const r = await client().getSettings();
+      expect(r.notes_input).toBeNull();
+      expect(r.hospital_name).toBe(settings.hospital_name);
+    }
+    // An older core: left out.
+    const { notes_input: _n, ...older } = settings;
+    void _n;
+    json(older);
+    expect("notes_input" in (await client().getSettings())).toBe(false);
+  });
+});

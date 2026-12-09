@@ -534,3 +534,53 @@ describe("settingsPatch", () => {
     });
   });
 });
+
+describe("Settings: paste your clinical notes (core 1.54.0)", () => {
+  const region = () =>
+    screen.getByRole("region", { name: "Paste your clinical notes" });
+
+  it("shows it on, and turns it off at once after a confirm, with no code", async () => {
+    const off = vi.spyOn(holder.client, "switchOffNotesInput");
+    renderAdmin(<SettingsView />);
+    await ready();
+    expect(within(region()).getByText("On")).toBeInTheDocument();
+    await userEvent.click(
+      within(region()).getByRole("button", { name: "Turn off" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Turn off pasting clinical notes?",
+    });
+    expect(within(dialog).queryByLabelText("Digit 1 of 6")).toBeNull();
+    expect(off).not.toHaveBeenCalled();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Turn off" }),
+    );
+    await waitFor(() => expect(off).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(within(region()).getByText("Off")).toBeInTheDocument();
+    // Only Measured Health turns it back on: no button here.
+    expect(
+      within(region()).queryByRole("button", { name: "Turn off" }),
+    ).toBeNull();
+  });
+
+  it("an older core: no section; an unreadable part: still Turn off", async () => {
+    const real = await holder.client.getSettings();
+    const { notes_input: _n, ...older } = real;
+    void _n;
+    const get = vi.spyOn(holder.client, "getSettings").mockResolvedValue(older);
+    const { unmount } = renderAdmin(<SettingsView />);
+    await ready();
+    expect(
+      screen.queryByRole("region", { name: "Paste your clinical notes" }),
+    ).toBeNull();
+    unmount();
+    get.mockResolvedValue({ ...real, notes_input: null });
+    renderAdmin(<SettingsView />);
+    await ready();
+    expect(within(region()).getByText("Unavailable")).toBeInTheDocument();
+    expect(
+      within(region()).getByRole("button", { name: "Turn off" }),
+    ).toBeInTheDocument();
+  });
+});

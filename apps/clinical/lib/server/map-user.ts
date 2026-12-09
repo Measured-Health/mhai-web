@@ -65,16 +65,30 @@ export function toUser(u: ApiUser): User {
     // Named access is on only when the API's `named_access` is true,
     // Analysis is on and the named sign-off key is set: the key can only
     // keep it off.
-    ...(u.features?.analysis === true && analysisSignedOff()
-      ? {
-          features: {
-            analysis: true,
-            ...(namedSignedOff() && u.features?.named_access === true
-              ? { named: true }
-              : {}),
-          },
-        }
-      : {}),
+    ...featuresOf(u),
+  };
+}
+
+/**
+ * The switches on for this person, or nothing when none is. "Paste your
+ * clinical notes" is on only when core says `notes_input` is true (only
+ * ever for a clinician with two-step on); core still checks every call.
+ */
+function featuresOf(u: ApiUser): Pick<User, "features"> {
+  const analysis = u.features?.analysis === true && analysisSignedOff();
+  const notes =
+    u.features?.notes_input === true &&
+    u.mfa_enabled === true &&
+    rolesOf(u).includes("clinician");
+  if (!analysis && !notes) return {};
+  return {
+    features: {
+      analysis,
+      ...(analysis && namedSignedOff() && u.features?.named_access === true
+        ? { named: true }
+        : {}),
+      ...(notes ? { notes: true } : {}),
+    },
   };
 }
 
