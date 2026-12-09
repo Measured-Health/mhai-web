@@ -298,6 +298,9 @@ const POLICY = () =>
   });
 /** A hospital's interactive consultations as core sends them (1.51.0). */
 const INTERACTIVE = () => Response.json(sampleInteractive("h_north"));
+/** "Paste your clinical notes" as core sends it (1.54.0). */
+const NOTES_INPUT = () =>
+  Response.json({ hospital_id: "h_north", enabled: true, available: true });
 /** A hospital's EMR rule set as core sends it (1.20.0). */
 const RULE_SET = () =>
   Response.json({
@@ -497,6 +500,22 @@ const ROWS: Row[] = [
     "/api/v1/platform/hospitals/h_north/interactive",
     { position: "off", ceilings: { follow_ups: 3 } },
     INTERACTIVE,
+  ],
+  [
+    "getNotesInput",
+    (c) => c.getNotesInput("h_north"),
+    "GET",
+    "/api/v1/platform/hospitals/h_north/notes-input",
+    undefined,
+    NOTES_INPUT,
+  ],
+  [
+    "setNotesInput",
+    (c) => c.setNotesInput("h_north", { enabled: true, ...CODE }, K),
+    "PUT",
+    "/api/v1/platform/hospitals/h_north/notes-input",
+    { enabled: true, ...CODE },
+    NOTES_INPUT,
   ],
   [
     "getEmrRuleSet",
