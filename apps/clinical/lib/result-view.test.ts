@@ -7,6 +7,7 @@ import {
   DEMO_DRAFT,
   LOCAL_DRAFT,
   MASKED_NOTICE,
+  TEXT_DELETED_TITLE,
   escalationOf,
   resultKind,
   toResultView,
@@ -55,6 +56,31 @@ const base = (o: Partial<ClinicalResultOut> = {}): ClinicalResultOut => ({
   retrieval_ms: 2100,
   generation_ms: 9700,
   ...o,
+});
+
+describe("toResultView, text deleted (core 1.55.0)", () => {
+  it("shows nothing of the answer, only that the text was deleted", () => {
+    const v = toResultView(
+      base({
+        text_purged: true,
+        response_available: false,
+        response_text: "",
+        diagnosis: null,
+        citations: [],
+      }),
+    );
+    expect(v.textPurged).toBe(true);
+    expect(v.draft).toBe("hidden");
+    expect(v.title).toBe(TEXT_DELETED_TITLE);
+    expect(v.body).toBe("");
+    expect(v.icd10).toBeNull();
+    expect(v.confidence).toBeNull();
+    expect(v.sources).toEqual([]);
+  });
+
+  it("is a normal result without the flag", () => {
+    expect(toResultView(base()).textPurged).toBe(false);
+  });
 });
 
 describe("toResultView", () => {

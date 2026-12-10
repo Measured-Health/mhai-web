@@ -5,6 +5,10 @@ import { citationTag } from "@/lib/labels";
 import { wordDiff, type DiffPart } from "@/lib/word-diff";
 import { Chip } from "@mhai/ui/chip";
 
+/** Core 1.55.0: a decided correction whose text was deleted. */
+export const TEXT_DELETED_REVIEW =
+  "The text of this consultation and correction was deleted 24 hours after the review. The decision is kept.";
+
 const WRAP = "[overflow-wrap:anywhere] whitespace-pre-line";
 const H = "mb-2 flex items-center gap-2 text-[11px] uppercase tracking-[.1em]";
 const BOX =
@@ -56,6 +60,8 @@ export function CorrectionCompare({
   mine: boolean;
 }) {
   const id = useId();
+  if (c.text_purged === true)
+    return <p className="text-[13.5px] text-ink-3">{TEXT_DELETED_REVIEW}</p>;
   const parts = wordDiff(c.original.diagnosis ?? "", c.corrected_diagnosis);
   const correction = mine ? "Your correction" : "Suggested correction";
   const why = mine

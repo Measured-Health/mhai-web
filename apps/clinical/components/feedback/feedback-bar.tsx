@@ -104,17 +104,19 @@ export function FeedbackBar({
     ref,
     () => ({
       agree: () => {
-        if (mode === "idle" && !busy) agree();
+        if (mode === "idle" && !busy && !view.textPurged) agree();
       },
       correct: () => {
-        if (mode === "idle") setMode("correcting");
+        if (mode === "idle" && !view.textPurged) setMode("correcting");
       },
       isCorrecting: () => mode === "correcting",
     }),
-    [mode, busy, agree],
+    [mode, busy, agree, view.textPurged],
   );
   const done = mode === "agreed" || mode === "corrected";
   const agreeLabel = view.kind === "review" ? "Mark as reviewed" : "I agree";
+  // Deleted text (core 1.55.0): nothing on screen to agree with or correct.
+  if (view.textPurged) return null;
   return (
     <>
       {done && (

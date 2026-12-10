@@ -18,8 +18,15 @@ export type { ResultKind };
 export type Escalation =
   "red_flag" | "outside_scope" | "missing_information" | "other" | "evidence";
 
+/** Core 1.55.0: what a result whose text was deleted shows. */
+export const TEXT_DELETED_TITLE = "Text deleted 24 hours after the answer";
+export const TEXT_DELETED_NOTE =
+  "The question and answer were deleted 24 hours after the answer, as your hospital's privacy rules require. The record that it was asked is kept. Start a new consultation to ask again.";
+
 export interface ResultView {
   kind: ResultKind;
+  /** Core 1.55.0: the text was deleted; nothing of the answer is shown. */
+  textPurged: boolean;
   escalation: Escalation | null;
   /**
    * The model's draft on screen: `shown`; `collapsed` behind "Show the
@@ -244,6 +251,30 @@ export function resultKind(
 export function toResultView(r: ClinicalResultOut): ResultView {
   const kind = resultKind(r);
 
+  // Deleted text: the decision is all that is left, and nothing else of
+  // the answer is shown, copied or printed.
+  if (r.text_purged === true)
+    return {
+      kind,
+      textPurged: true,
+      escalation: null,
+      draft: "hidden",
+      title: TEXT_DELETED_TITLE,
+      icd10: null,
+      body: "",
+      confidence: null,
+      banner: null,
+      reducedAccuracy: false,
+      claims: { verified: 0, total: 0 },
+      measures: [],
+      stability: null,
+      sources: [],
+      seconds: ((r.retrieval_ms + r.generation_ms) / 1000).toFixed(1),
+      detailsNotStored: false,
+      generatedBy: null,
+      references: [],
+    };
+
   const verified = r.citations.filter((c) => c.action === "PASS").length;
   const open = r.citations.length - verified;
 
@@ -305,6 +336,7 @@ export function toResultView(r: ClinicalResultOut): ResultView {
   if (hidden)
     return {
       kind,
+      textPurged: false,
       escalation,
       draft: "hidden",
       title: HIDDEN_TITLE[escalation as keyof typeof HIDDEN_TITLE],
@@ -325,6 +357,7 @@ export function toResultView(r: ClinicalResultOut): ResultView {
 
   return {
     kind,
+    textPurged: false,
     escalation,
     draft: escalation ? "collapsed" : "shown",
     title: r.diagnosis ?? "Clinical assessment",

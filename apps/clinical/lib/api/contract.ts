@@ -175,6 +175,12 @@ export interface ClinicalResultOut {
    * Absent from older cores. Read through `escalationOf` (result-view.ts).
    */
   escalation_reasons?: string[];
+  /**
+   * Core 1.55.0: the text was deleted 24 hours after the answer; the
+   * answer, diagnosis and citations are empty, the decision stays. Absent
+   * from older cores.
+   */
+  text_purged?: boolean;
 }
 
 export type FeedbackIn =
@@ -260,6 +266,11 @@ export interface CorrectionOut {
   /** ISO 8601; also set when withdrawn. */
   decided_at: string | null;
   rejection: { reason_code: RejectReasonCode; note: string | null } | null;
+  /**
+   * Core 1.55.0: the consultation's and the correction's text were deleted
+   * 24 hours after the review; the text fields are then empty.
+   */
+  text_purged?: boolean;
 }
 
 export interface RejectIn {

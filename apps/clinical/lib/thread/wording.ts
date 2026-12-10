@@ -12,6 +12,8 @@ export const SEND_ROOT_FIRST = "Send the question first";
 export const CLARIFICATION_PENDING =
   "Answer the details MHAI asked for, or mark them Not available, before asking a follow-up.";
 /** A consultation that has later turns this screen or printout couldn't load. */
+/** Core 1.55.0: a turn whose text was deleted 24 hours after its answer. */
+export const TEXT_DELETED = "Text deleted 24 hours after the answer";
 export const LATER_MISSING =
   "This consultation has later questions that couldn't be loaded";
 
@@ -44,6 +46,8 @@ export function closedText(
       return "This consultation's patient is no longer available. Start a new consultation.";
     case "details_changed":
       return "The details requested have changed. Start a new consultation.";
+    case "text_deleted":
+      return "The text of this consultation was deleted 24 hours after the answer. Start a new consultation to ask more.";
     case "red_flag":
       return RED_FLAG_CLOSED;
     default:
@@ -83,6 +87,7 @@ export function askedAfter(turns: readonly Turn[], turn: Turn): string | null {
  * request it answered; a code this app can't name is left out.
  */
 export function turnWords(turns: readonly Turn[], turn: Turn): string {
+  if (turn.textPurged) return TEXT_DELETED;
   if (turn.kind !== "clarification") return turn.question;
   const parent = [...turns].reverse().find((t) => t.turnNo < turn.turnNo);
   const labels = new Map(

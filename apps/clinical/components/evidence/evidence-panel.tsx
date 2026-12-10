@@ -135,7 +135,9 @@ export function SourceCards({ view }: { view: ResultView }) {
   if (view.draft === "hidden")
     return (
       <p className="text-[12.5px] text-ink-3">
-        No sources are shown: MHAI gave no answer for this question.
+        {view.textPurged
+          ? "No sources are shown: the text was deleted 24 hours after the answer."
+          : "No sources are shown: MHAI gave no answer for this question."}
       </p>
     );
   if (!view.sources.length && view.references.length) return null;
