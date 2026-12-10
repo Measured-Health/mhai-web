@@ -2,7 +2,11 @@
 import { useId, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, Copy, Pencil } from "lucide-react";
 import { sourceStatus } from "@/lib/labels";
-import { DIFFERS_FROM_EARLIER, type ResultView } from "@/lib/result-view";
+import {
+  DIFFERS_FROM_EARLIER,
+  TEXT_DELETED_NOTE,
+  type ResultView,
+} from "@/lib/result-view";
 import { REDUCED_ACCURACY, REVIEW_EYEBROW } from "../feedback/export-model";
 import { Banner } from "@mhai/ui/banner";
 import { Button } from "@mhai/ui/button";
@@ -140,7 +144,7 @@ export function ResultCard({
               {view.title}
             </h2>
             <p className="text-[14.5px] leading-[1.75] text-ink-3">
-              {HIDDEN_DRAFT_NOTE}
+              {view.textPurged ? TEXT_DELETED_NOTE : HIDDEN_DRAFT_NOTE}
             </p>
           </>
         ) : view.draft === "collapsed" ? (

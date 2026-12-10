@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CATALOGUE_ITEMS } from "@/lib/api/clarify-fixtures";
 import { wireAsk, wireThread, wireTurn } from "@/tests/thread";
 import { readEarlierTurns, readInput, readOutcome, readThread } from "./read";
+import { closedText, TEXT_DELETED, turnWords } from "./wording";
 
 describe("readThread (fail closed)", () => {
   it("reads a thread core 1.51.0 sends", () => {
@@ -192,6 +193,31 @@ describe("readThread (fail closed)", () => {
       { code: "weight_kg", label: "Weight (kg)", text: "12 kg" },
     ]);
     expect(c.unavailable).toEqual(["pregnancy_status"]);
+  });
+});
+
+describe("text deleted after 24 hours (core 1.55.0)", () => {
+  it("reads a purged turn and a thread closed as text_deleted", () => {
+    const t = readThread(
+      wireThread(
+        [wireTurn(0, { question: "", text_purged: true }), wireTurn(1)],
+        { state: "closed", closed_reason: "text_deleted" },
+      ),
+    );
+    expect(t).not.toBeNull();
+    expect(t!.state).toBe("closed");
+    expect(t!.closedReason).toBe("text_deleted");
+    expect(t!.turns.map((x) => x.textPurged)).toEqual([true, false]);
+    expect(turnWords(t!.turns, t!.turns[0]!)).toBe(TEXT_DELETED);
+    expect(turnWords(t!.turns, t!.turns[1]!)).toBe("Synthetic follow-up 1");
+    expect(closedText("text_deleted", 0)).toMatch(
+      /deleted 24 hours after the answer\. Start a new consultation/,
+    );
+  });
+
+  it("is not purged unless core says exactly true", () => {
+    const t = readThread(wireThread([wireTurn(0, { text_purged: "yes" })]));
+    expect(t!.turns[0]!.textPurged).toBe(false);
   });
 });
 

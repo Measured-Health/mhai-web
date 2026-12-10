@@ -178,7 +178,7 @@ export function MyCorrectionsView() {
                                 Withdraw
                               </Button>
                             )}
-                            {c.status === "rejected" && (
+                            {c.status === "rejected" && !c.text_purged && (
                               <Button
                                 variant="soft"
                                 size="sm"

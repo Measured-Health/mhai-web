@@ -20,6 +20,7 @@ export type ClosedReason =
   | "turned_off"
   | "patient_unavailable"
   | "details_changed"
+  | "text_deleted"
   | "unknown";
 
 export interface Choice {
@@ -91,6 +92,11 @@ export interface Turn {
   redFlag: boolean;
   clarification: Clarification | null;
   createdAt: number;
+  /**
+   * Core 1.55.0: the turn's text was deleted 24 hours after its answer;
+   * its question and details are then empty.
+   */
+  textPurged: boolean;
 }
 
 export interface Thread {
@@ -147,6 +153,7 @@ const REASONS: ReadonlySet<string> = new Set([
   "turned_off",
   "patient_unavailable",
   "details_changed",
+  "text_deleted",
 ]);
 const DECISIONS: ReadonlySet<string> = new Set([
   "PASS",
@@ -428,6 +435,7 @@ function readTurn(v: unknown): Turn | null {
     clarification:
       outcome === "needs_info" ? readClarification(v.clarification) : null,
     createdAt,
+    textPurged: v.text_purged === true,
   };
 }
 
