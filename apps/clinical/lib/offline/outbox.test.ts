@@ -85,7 +85,7 @@ describe("outbox", () => {
     expect(await box.list("o")).toEqual([]);
   });
 
-  it("forgets items older than 72 hours", async () => {
+  it("forgets items older than 24 hours", async () => {
     let t = 0;
     const box = createOutbox({ key: key(), now: () => t });
     await box.add("o", "query", { q: Q, localId: "local-1" });
@@ -123,7 +123,7 @@ describe("outbox", () => {
     expect(isLocalId("q-1")).toBe(false);
   });
 
-  it("stores a waiting turn encrypted, with its key and the 72-hour limit", async () => {
+  it("stores a waiting turn encrypted, with its key and the 24-hour limit", async () => {
     let t = 1;
     const box = createOutbox({ key: key(), now: () => t });
     await box.add(

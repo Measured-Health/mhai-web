@@ -5,7 +5,7 @@
  *   unreadable outside this site's code in this browser profile.
  * - Someone who can run this site's code in the same browser profile could
  *   still decrypt them. Owner binding hides items from other users in the
- *   UI, and the 72 h TTL bounds how long anything sits on a shared ward PC.
+ *   UI, and the 24 h TTL bounds how long anything sits on a shared ward PC.
  */
 import { idbAddOrGet, idbGet } from "./db";
 

@@ -329,7 +329,7 @@ export function Composer({
         }
       >
         {i.status === "failed"
-          ? "It is kept on this device until you delete it, or for 72 hours."
+          ? "It is kept on this device until you delete it, or for 24 hours."
           : "It will be sent automatically when the connection allows."}
         <span className="mt-2 flex flex-wrap gap-2">
           <Button

@@ -3,7 +3,7 @@ import type { TurnCreateIn } from "../api/thread-contract";
 import { decrypt, deviceKey, encrypt, type Sealed } from "./crypto";
 import { idbAll, idbDelete, idbPut, outboxExists } from "./db";
 
-export const OUTBOX_TTL_MS = 72 * 3_600_000;
+export const OUTBOX_TTL_MS = 24 * 3_600_000;
 export const isLocalId = (id: string) => id.startsWith("local-");
 
 export interface OutboxPayload {
